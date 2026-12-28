@@ -1,0 +1,46 @@
+# Agent job runner: a small tool in the shape agents use all day.
+# Read a JSON job file, run its shell command, write the result back.
+#
+#   mach run examples/agent_run.mach examples/data/job.json
+#
+# The job file is a JSON object with these fields:
+#   name      str    label for the job
+#   command   str    shell command to run
+#   attempts  int    incremented on every run
+#   status    str    "pending", then "ok" or "failed"
+#
+# After a run the file also has:
+#   last_exit     int   exit code of the command
+#   last_output   str   text the command printed on standard output
+
+let a = args()
+if len(a) == 0 {
+    print("usage: agent_run <job.json>")
+} else {
+    let path = a[0]
+    let job = json_parse(read_file(path))
+    let name: str = job["name"]
+    let command: str = job["command"]
+    let previous: int = job["attempts"]
+    let attempts: int = previous + 1
+
+    let result = run_cmd(command)
+    let code: int = result["code"]
+    let output: str = result["out"]
+
+    let status = "ok"
+    if code != 0 {
+        status = "failed"
+    }
+
+    # Change fields in place, add result fields, and write the file back.
+    job["attempts"] = attempts
+    job["status"] = status
+    job["last_exit"] = code
+    job["last_output"] = output
+    write_file(path, json_write(job) + "\n")
+
+    let lines = len(split(output, "\n"))
+    print("job", name, "attempt", attempts, "status", status, "exit", code, "output lines", lines)
+    print("output:", output)
+}

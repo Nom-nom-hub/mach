@@ -1,0 +1,6 @@
+{
+  "name": "build-report",
+  "command": "printf 'build ok'",
+  "attempts": 0,
+  "status": "pending"
+}

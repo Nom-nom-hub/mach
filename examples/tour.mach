@@ -1,0 +1,57 @@
+# A quick tour of the v0.2 basics: push, index assignment, split/join,
+# break/continue, and maps (get, set, in, keys, values).
+#
+#   mach run examples/tour.mach
+
+# Lists: push and index assignment.
+let nums = [3, 1, 4, 1, 5, 9, 2, 6]
+let evens: [int] = []
+let total = 0
+for n in nums {
+    if n % 2 == 1 { continue }
+    if n > 6 { break }
+    push(evens, n)
+    total = total + n
+}
+print("evens:", len(evens), evens[0], evens[2], "total:", total)
+
+# Strings: split and join.
+let words = split("red green blue red green red", " ")
+print("words:", len(words), join(["a", "b", "c"], "-"))
+
+# Maps: count words, then read them back with keys and values.
+let counts: {str: int} = {}
+for w in words {
+    if w in counts {
+        counts[w] = counts[w] + 1
+    } else {
+        counts[w] = 1
+    }
+}
+print("counts:", len(counts), counts["red"], counts["green"], counts["blue"], "yellow" in counts)
+let vsum = 0
+for v in values(counts) { vsum = vsum + v }
+print("sum:", vsum, "keys:", len(keys(counts)))
+
+let marks: {str: float} = {"half": 0.5}
+marks["full"] = 1
+marks["full"] = 1.0
+print("marks:", marks["half"], marks["full"], len(marks))
+
+# Lists of lists: index assignment through a variable that points to a row.
+let grid = [[1, 2], [3, 4]]
+let first = grid[0]
+first[1] = 20
+push(grid, [5, 6])
+print("grid:", grid[0][1], grid[2][0], len(grid))
+
+# break and continue in a while loop.
+let i = 0
+let hits = ""
+while i < 10 {
+    i = i + 1
+    if i % 3 != 0 { continue }
+    if i > 6 { break }
+    hits = hits + i + " "
+}
+print("hits:", hits)

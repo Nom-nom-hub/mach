@@ -578,3 +578,602 @@ fn example_bulk_render() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+// ---------------------------------------------------------------------------
+// v0.2: lists, strings and loop control
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_lists_strings_control() {
+    let src = r#"
+let xs = [1, 2, 3]
+push(xs, 4)
+push(xs, 5)
+print(len(xs), xs[0], xs[4])
+xs[2] = 30
+xs[0] = xs[0] + 10
+print(xs[0], xs[2])
+let alias = xs
+push(alias, 6)
+alias[1] = 20
+print(len(xs), xs[1], xs[5])
+let names = ["a", "b", "c"]
+names[1] = "B"
+push(names, "d")
+print(join(names, "-"))
+let parts = split("one,two,,four", ",")
+print(len(parts), parts[0], parts[2], parts[3])
+push(parts, "five")
+print(join(parts, "|"))
+print(join([], ","), len(split("", ",")), split("abc", "b")[0], split("abc", "b")[1])
+let f: [float] = [1, 2.5]
+push(f, 3)
+f[0] = 0.5
+print(f[0], f[1], f[2])
+let sv = [true, false]
+sv[1] = true
+push(sv, false)
+print(sv[0], sv[1], len(sv))
+let grid = [[1, 2], [3]]
+push(grid, [4, 5])
+let row = grid[0]
+row[0] = 9
+print(grid[0][0], len(grid), grid[2][1])
+let i = 0
+let evens = 0
+while i < 10 {
+    i = i + 1
+    if i % 2 == 1 { continue }
+    evens = evens + i
+}
+print(evens)
+let total = 0
+let k = 0
+while true {
+    k = k + 1
+    if k > 5 { break }
+    total = total + k
+}
+print(total, k)
+let found = ""
+for w in ["red", "green", "blue", "stop", "later"] {
+    if w == "stop" { break }
+    found = found + w + " "
+}
+print(found)
+let skip = ""
+for n in [1, 2, 3, 4, 5] {
+    if n % 2 == 0 { continue }
+    skip = skip + n + ":"
+}
+print(skip)
+let pairs = ""
+for x in [1, 2] {
+    for y in ["a", "b"] {
+        if x == 1 and y == "b" { continue }
+        if x == 2 and y == "b" { break }
+        pairs = pairs + x + y + " "
+    }
+}
+print(pairs)
+let released = ""
+for w in ["x", "y", "z"] {
+    let copy = w + "!"
+    if w == "y" { continue }
+    released = released + copy + " "
+}
+print(released)
+"#;
+    let out = run_src("v02-lists", src, &[]);
+    assert_ok(&out, "v02-lists");
+    assert_eq!(
+        stdout_of(&out),
+        "5 1 5\n11 30\n6 20 6\na-B-c-d\n4 one  four\none|two||four|five\n 1 a c\n0.5 2.5 3\ntrue true 3\n9 3 5\n30\n15 6\nred green blue \n1:3:5:\n1a 2a \nx! z! \n"
+    );
+    assert_eq!(stderr_of(&out), "");
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: maps
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_maps() {
+    let src = r#"
+let m = {"a": 1, "b": 2}
+print(len(m), m["a"], "a" in m, "z" in m)
+m["c"] = 3
+m["a"] = m["a"] + 10
+print(len(m), m["a"], m["c"], "c" in m)
+let alias = m
+alias["d"] = 4
+alias["b"] = 20
+print(m["b"], len(m), m["d"])
+let counts: {str: int} = {}
+for w in ["a", "b", "a", "c", "a", "b"] {
+    if w in counts {
+        counts[w] = counts[w] + 1
+    } else {
+        counts[w] = 1
+    }
+}
+print(len(counts), counts["a"], counts["b"], counts["c"], "d" in counts)
+let names = keys(counts)
+print(len(names))
+let seen_a = false
+let seen_b = false
+let seen_c = false
+let total = 0
+for k in names {
+    let v = counts[k]
+    if k == "a" { seen_a = true }
+    if k == "b" { seen_b = true }
+    if k == "c" { seen_c = true }
+    total = total + v
+}
+print(seen_a, seen_b, seen_c, total)
+let vals = values(counts)
+let vtotal = 0
+for v in vals { vtotal = vtotal + v }
+print(len(vals), vtotal)
+let nested: {str: {str: int}} = {"inner": {"x": 1}}
+let inner = nested["inner"]
+inner["x"] = 5
+inner["y"] = 6
+print(nested["inner"]["x"], len(nested["inner"]))
+let grid: {str: [int]} = {"xs": [1, 2]}
+let g = grid["xs"]
+push(g, 3)
+print(len(grid["xs"]), grid["xs"][2])
+let floats = {"pi": 3, "half": 0.5}
+print(floats["pi"], floats["half"], len(floats))
+let flags = {"on": true, "off": false}
+flags["off"] = true
+print(flags["on"], flags["off"], "on" in flags)
+let words = {"k1": "v1", "k2": "v2"}
+print(len(keys(words)), len(values(words)))
+let empty: {str: str} = {}
+print(len(empty), "x" in empty)
+let big: {str: int} = {}
+let bi = 0
+while bi < 30 {
+    big["key" + bi] = bi * 2
+    bi = bi + 1
+}
+print(len(big), big["key0"], big["key29"], "key15" in big, "key30" in big)
+"#;
+    let out = run_src("v02-maps", src, &[]);
+    assert_ok(&out, "v02-maps");
+    assert_eq!(
+        stdout_of(&out),
+        "2 1 true false\n3 11 3 true\n20 4 4\n3 3 2 1 false\n3\ntrue true true 6\n3 6\n5 2\n3 3\n3 0.5 2\ntrue true true\n2 2\n0 false\n30 0 58 true false\n"
+    );
+    assert_eq!(stderr_of(&out), "");
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: json
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_json() {
+    let src = r#"
+let cfg = json_parse("{\"name\": \"mach\", \"version\": 2, \"enabled\": true, \"ratio\": 1.5, \"tags\": [\"fast\", \"small\"], \"nested\": {\"a\": [1, 2]}, \"nothing\": null}")
+let name: str = cfg["name"]
+let version: int = cfg["version"]
+let enabled: bool = cfg["enabled"]
+let ratio: float = cfg["ratio"]
+print(name, version, enabled, ratio, len(cfg), "tags" in cfg, "missing" in cfg)
+print(len(cfg["tags"]), cfg["tags"][0], cfg["tags"][1], json_write(cfg["nested"]))
+print(cfg["nothing"], json_write(cfg["nothing"]))
+let first: str = cfg["tags"][0]
+let second = cfg["tags"][1]
+print(first, second)
+cfg["version"] = 3
+cfg["extra"] = [true, false, "x"]
+cfg["tags"] = ["fast", "simple"]
+cfg["config"] = {"retries": 2, "quiet": false}
+let tags = cfg["tags"]
+tags[1] = "tiny"
+let extra = cfg["extra"]
+extra[0] = 1
+extra[1] = "two"
+let config = cfg["config"]
+config["retries"] = 5
+config["new"] = true
+let text = json_write(cfg)
+let again = json_parse(text)
+let name2: str = again["name"]
+let version2: int = again["version"]
+let enabled2: bool = again["enabled"]
+let tags2 = again["tags"]
+let t0: str = tags2[0]
+let t1: str = tags2[1]
+let extra2 = again["extra"]
+let e0: int = extra2[0]
+let e1: str = extra2[1]
+let retries2: int = again["config"]["retries"]
+let quiet2: bool = again["config"]["quiet"]
+let new2: bool = again["config"]["new"]
+print(name2, version2, enabled2, t0, t1, e0, e1, retries2, quiet2, new2, len(again["tags"]), len(again["extra"]))
+let typed: {str: int} = json_parse("{\"a\": 1, \"b\": 2}")
+print(typed["a"] + typed["b"], len(typed))
+let typed2: [str] = json_parse("[\"x\", \"y\"]")
+print(join(typed2, "+"))
+let typed3: {str: [int]} = json_parse("{\"xs\": [1, 2, 3], \"ys\": []}")
+print(len(typed3["xs"]), typed3["xs"][2], len(typed3["ys"]))
+let mapped: {str: {str: json}} = json_parse("{\"p\": {\"q\": \"r\", \"n\": 1}}")
+let q: str = mapped["p"]["q"]
+print(q)
+let jm: {str: json} = cfg
+print(len(jm), "name" in jm)
+let jl: [json] = cfg["tags"]
+print(len(jl), jl[0])
+print(json_write({"a": 1}), json_write([1, 2.5]), json_write([1, "two", true]))
+print(json_write(42), json_write(2.5), json_write(true), json_write(false))
+print(json_write("hi"), json_write([]), json_write({}))
+let mixed: json = {"a": 1, "b": "x", "c": [1, "y"], "d": {"e": []}}
+let mb = json_parse(json_write(mixed))
+let b: str = mb["b"]
+let c0: int = mb["c"][0]
+let c1: str = mb["c"][1]
+let dl: int = len(mb["d"]["e"])
+print(b, c0, c1, dl, len(mb))
+let arr = json_parse("[10, 20, 30, 40, 50]")
+let sum = 0
+for x in arr {
+    let n: int = x
+    if n == 20 { continue }
+    if n == 50 { break }
+    sum = sum + n
+}
+print(sum)
+let obj = json_parse("{\"one\": 1, \"two\": 2, \"three\": 3}")
+print(len(obj), len(keys(obj)), len(values(obj)))
+let vs = values(obj)
+let vt = 0
+for v in vs {
+    let n: int = v
+    vt = vt + n
+}
+print(vt)
+print(len(json_parse("\"hello\"")))
+let esc = json_parse("\"a\\nb\\t\\\"q\\\" \\u00e9 \\ud83d\\ude00\"")
+let es: str = esc
+print(len(es))
+print(json_write(esc))
+let nums = json_parse("[0, -1, 42, 3.5, 1e2, -2.5e-1]")
+print(len(nums), json_write(nums))
+let nf: float = json_parse("3")
+print(nf)
+let dup = json_parse("{\"a\": 1, \"a\": 2}")
+let da: int = dup["a"]
+print(da)
+let j = json_parse("{\"a\": {\"b\": 1}}")
+let inner = j["a"]
+inner["b"] = 99
+inner["c"] = "new"
+print(inner["b"], j["a"]["c"], len(j["a"]))
+let rec: {str: json} = {"name": "x"}
+rec["count"] = 1
+rec["flag"] = true
+let rcj = json_parse(json_write(rec))
+let rname: str = rcj["name"]
+let rcount: int = rcj["count"]
+let rflag: bool = rcj["flag"]
+print(rname, rcount, rflag, len(rec))
+"#;
+    let out = run_src("v02-json", src, &[]);
+    assert_ok(&out, "v02-json");
+    assert_eq!(
+        stdout_of(&out),
+        concat!(
+            "mach 2 true 1.5 7 true false\n",
+            "2 \"fast\" \"small\" {\"a\":[1,2]}\n",
+            "null null\n",
+            "fast \"small\"\n",
+            "mach 3 true fast tiny 1 two 5 false true 2 3\n",
+            "3 2\n",
+            "x+y\n",
+            "3 3 0\n",
+            "r\n",
+            "9 true\n",
+            "2 \"fast\"\n",
+            "{\"a\":1} [1,2.5] [1,\"two\",true]\n",
+            "42 2.5 true false\n",
+            "\"hi\" [] {}\n",
+            "x 1 y 0 4\n",
+            "80\n",
+            "3 3 3\n",
+            "6\n",
+            "5\n",
+            "15\n",
+            "\"a\\nb\\t\\\"q\\\" é 😀\"\n",
+            "6 [0,-1,42,3.5,100,-0.25]\n",
+            "3\n",
+            "2\n",
+            "99 \"new\" 2\n",
+            "x 1 true 3\n",
+        )
+    );
+    assert_eq!(stderr_of(&out), "");
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: run_cmd
+// ---------------------------------------------------------------------------
+
+#[cfg(not(windows))]
+#[test]
+fn v02_run_cmd() {
+    let src = r#"
+let r = run_cmd("printf 'hello shell'")
+let code: int = r["code"]
+let out: str = r["out"]
+print(code, out, len(out), "code" in r, "out" in r, len(r))
+let r2 = run_cmd("echo one; echo two; exit 7")
+let c2: int = r2["code"]
+let o2: str = r2["out"]
+print(c2, len(o2), o2[0], o2[4])
+let r3 = run_cmd("printf 'a b c' | wc -w | tr -d ' '")
+let c3: int = r3["code"]
+let o3: str = r3["out"]
+print(c3, len(o3), o3[0])
+let r4 = run_cmd("printf '%s' \"quoted\"")
+let o4: str = r4["out"]
+print(o4)
+let r5 = run_cmd("true")
+let c5: int = r5["code"]
+let o5: str = r5["out"]
+print(c5, len(o5), r["code"])
+let rr = json_parse(json_write(r))
+let rc: int = rr["code"]
+let ro: str = rr["out"]
+print(rc, ro)
+"#;
+    let out = run_src("v02-run-cmd", src, &[]);
+    assert_ok(&out, "v02-run-cmd");
+    assert_eq!(
+        stdout_of(&out),
+        "0 hello shell 11 true true 2\n7 8 o t\n0 2 3\nquoted\n0 0 0\n0 hello shell\n"
+    );
+    assert_eq!(stderr_of(&out), "");
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: runtime errors
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_runtime_errors() {
+    let out = expect_runtime_error(
+        "let m = {\"a\": 1}\nprint(m[\"z\"])",
+        "key not found: z (line 2)",
+    );
+    assert_eq!(stdout_of(&out), "");
+    expect_runtime_error(
+        "let j = json_parse(\"{\\\"a\\\": 1}\")\nprint(j[\"z\"])",
+        "key not found: z (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"{\\\"a\\\": }\")",
+        "invalid json: unexpected character (line 1)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"[1] x\")",
+        "invalid json: trailing characters after value (line 1)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"\")",
+        "invalid json: unexpected end of input (line 1)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"\\\"\\\\q\\\"\")",
+        "invalid json: unknown string escape (line 1)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"{\\\"a\\\": \\\"x\\\"}\")\nlet n: int = j[\"a\"]\nprint(n)",
+        "expected a json integer, found string (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"2.5\")\nlet n: int = j\nprint(n)",
+        "expected a json integer, found number (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"[1]\")\nlet s: str = j\nprint(s)",
+        "expected a json string, found array (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"null\")\nlet s: str = j\nprint(s)",
+        "expected a json string, found null (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"[1]\")\nprint(j[\"a\"])",
+        "expected a json object, found array (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"{}\")\nfor x in j { print(x) }",
+        "expected a json array, found object (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"[1]\")\nj[5] = 2",
+        "json array index out of range (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"[1]\")\nprint(j[5])",
+        "json array index out of range (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"{\\\"a\\\": 1}\")\nprint(len(j[\"a\"]))",
+        "json value has no length (line 2)",
+    );
+    expect_runtime_error(
+        "let j = json_parse(\"{\\\"a\\\": 1}\")\nlet m: {str: str} = j\nprint(len(m))",
+        "expected a json string, found number (line 2)",
+    );
+    expect_runtime_error(
+        "let xs: [int] = json_parse(\"[1, \\\"x\\\"]\")\nprint(len(xs))",
+        "expected a json integer, found string (line 1)",
+    );
+    expect_runtime_error(
+        "let xs = split(\"abc\", \"\")\nprint(len(xs))",
+        "split separator cannot be empty (line 1)",
+    );
+    expect_runtime_error(
+        "let xs = [1, 2]\nxs[5] = 1",
+        "list index out of range (line 2)",
+    );
+    expect_runtime_error(
+        "let xs = [1, 2]\nxs[-1] = 1",
+        "list index out of range (line 2)",
+    );
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: compile errors
+// ---------------------------------------------------------------------------
+
+#[test]
+fn v02_compile_errors() {
+    let cases: &[(&str, &str)] = &[
+        ("break", "`break` can only be used inside a loop"),
+        ("fn f() { continue }", "`continue` can only be used inside a loop"),
+        ("let m = {\"a\": 1}\nprint(m[1])", "map key must be str, found int"),
+        ("let m = {1: \"x\"}", "map key must be str, found int"),
+        ("let m = {\"a\": 1, \"b\": \"x\"}", "map values must all have the same type (found int and str)"),
+        ("let m: {str: int} = {\"a\": \"x\"}", "map value has type str, expected int"),
+        ("let m = {}", "cannot infer the type of an empty map"),
+        ("let m = {\"a\": 1}\nm[\"a\"] = \"x\"", "cannot assign a value of type str to a map value of type int"),
+        ("let xs = [1]\nxs[0] = \"a\"", "cannot assign a value of type str to a list element of type int"),
+        ("let xs = [1]\nxs[\"a\"] = 1", "index must be int, found str"),
+        ("let m = {\"a\": 1}\npush(m, 1)", "`push` needs a list, found {str: int}"),
+        ("let xs = [1]\npush(xs, \"x\")", "argument 2 of `push` has type str, expected int"),
+        ("push(5, 1)", "`push` needs a list, found int"),
+        ("let x = join([\"a\"], 1)", "argument 2 of `join` has type int, expected str"),
+        ("let x = join([1], \",\")", "list element has type int, expected str"),
+        ("let x = split(1, \",\")", "argument 1 of `split` has type int, expected str"),
+        ("let x = split(\"a\")", "`split` expects 2 argument(s), found 1"),
+        ("print(keys(5))", "`keys` needs a map or json, found int"),
+        ("print(values(5))", "`values` needs a map or json, found int"),
+        ("let m = {\"a\": 1}\nfor k in m { print(k) }", "`for` needs a list; for a map use `for k in keys(m)` or `for v in values(m)`"),
+        ("let m = {\"a\": 1}\nprint(m)", "cannot print a map; use json_write"),
+        ("print(1 in \"x\")", "operator `in` needs a str key on the left, found int"),
+        ("print(\"a\" in 5)", "operator `in` needs a map or json on the right, found int"),
+        ("let x = \"a\" in [\"a\"]", "operator `in` needs a map or json on the right, found [str]"),
+        ("let j = json_parse(\"{}\")\nprint(j[true])", "json index must be str or int, found bool"),
+        ("let j = json_parse(\"{}\")\nj[true] = 1", "json index must be str or int, found bool"),
+        ("let j = json_parse(\"{}\")\nprint(j[\"a\"] + 1)", "operator `+` cannot be used on json; assign the json value to a typed variable first"),
+        ("let j = json_parse(\"{}\")\nprint(j[\"a\"] == 1)", "operator `==` cannot be used on json; assign the json value to a typed variable first"),
+        ("let j = json_parse(\"{}\")\nfor x in j { print(x + 1) }", "operator `+` cannot be used on json; assign the json value to a typed variable first"),
+        ("json_parse(5)", "argument 1 of `json_parse` has type int, expected str"),
+        ("json_write()", "`json_write` expects 1 argument(s), found 0"),
+        ("json_write(1, 2)", "`json_write` expects 1 argument(s), found 2"),
+        ("run_cmd(1)", "argument 1 of `run_cmd` has type int, expected str"),
+        ("let j = json_parse(\"{}\")\nj[\"a\"][\"b\"] = 1", "nested index assignment is not supported"),
+        ("let m = {\"a\": 1}\nm = 5", "cannot assign a value of type int to `m` of type {str: int}"),
+        ("let m: {int: str} = {}", "map keys must be str"),
+        ("let xs = [1]\nlet x = xs[\"a\"]", "index must be int, found str"),
+        ("let m = {\"a\": 1}\nprint(m[true])", "map key must be str, found bool"),
+        ("let m = {\"a\": 1}\nlet x = m + 1", "operator `+` cannot be used on {str: int} and int"),
+        ("let x = \"a\" + {\"a\": 1}", "operator `+` cannot join str and {str: int}"),
+        ("print(values())", "`values` expects 1 argument(s), found 0"),
+        ("print(keys(\"x\"))", "`keys` needs a map or json, found str"),
+    ];
+    for (src, needle) in cases {
+        expect_compile_error(src, needle);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v0.2: examples
+// ---------------------------------------------------------------------------
+
+#[test]
+fn example_tour() {
+    let out = run_example("tour.mach", &[]);
+    assert_ok(&out, "tour.mach");
+    assert_eq!(
+        stdout_of(&out),
+        "evens: 3 4 6 total: 12\nwords: 6 a-b-c\ncounts: 3 3 2 1 false\nsum: 6 keys: 3\nmarks: 0.5 1 2\ngrid: 20 5 3\nhits: 3 6 \n"
+    );
+    assert_eq!(stderr_of(&out), "");
+}
+
+#[cfg(not(windows))]
+#[test]
+fn example_agent_run() {
+    let dir = temp_dir("agent");
+    let job = dir.join("job.json");
+    let template = fs::read_to_string(repo().join("examples/data/job.json")).unwrap();
+    fs::write(&job, &template).unwrap();
+    let job_str = job.to_str().unwrap();
+
+    let out = run_example("agent_run.mach", &[job_str]);
+    assert_ok(&out, "agent_run.mach");
+    assert_eq!(
+        stdout_of(&out),
+        "job build-report attempt 1 status ok exit 0 output lines 1\noutput: build ok\n"
+    );
+    let text = fs::read_to_string(&job).unwrap();
+    assert!(text.contains("\"attempts\":1"), "file: {}", text);
+    assert!(text.contains("\"status\":\"ok\""), "file: {}", text);
+    assert!(text.contains("\"last_exit\":0"), "file: {}", text);
+    assert!(text.contains("\"last_output\":\"build ok\""), "file: {}", text);
+    assert!(text.contains("\"name\":\"build-report\""), "file: {}", text);
+    assert!(text.ends_with("\n"), "file: {}", text);
+    let reparsed = json_ok(&text);
+    assert!(reparsed, "written file is not valid json: {}", text);
+
+    // A second run reads the file back and increments the attempt count.
+    let out = run_example("agent_run.mach", &[job_str]);
+    assert_ok(&out, "agent_run.mach second run");
+    assert_eq!(
+        stdout_of(&out),
+        "job build-report attempt 2 status ok exit 0 output lines 1\noutput: build ok\n"
+    );
+    let text = fs::read_to_string(&job).unwrap();
+    assert!(text.contains("\"attempts\":2"), "file: {}", text);
+
+    // A failing command is recorded with status failed and its exit code.
+    let bad = dir.join("bad.json");
+    fs::write(
+        &bad,
+        "{\"name\": \"bad\", \"command\": \"exit 3\", \"attempts\": 0, \"status\": \"pending\"}\n",
+    )
+    .unwrap();
+    let out = run_example("agent_run.mach", &[bad.to_str().unwrap()]);
+    assert_ok(&out, "agent_run.mach failing job");
+    assert_eq!(
+        stdout_of(&out),
+        "job bad attempt 1 status failed exit 3 output lines 1\noutput: \n"
+    );
+    let text = fs::read_to_string(&bad).unwrap();
+    assert!(text.contains("\"status\":\"failed\""), "file: {}", text);
+    assert!(text.contains("\"last_exit\":3"), "file: {}", text);
+    assert!(text.contains("\"last_output\":\"\""), "file: {}", text);
+
+    let out = run_example("agent_run.mach", &[]);
+    assert_ok(&out, "agent_run.mach usage");
+    assert_eq!(stdout_of(&out), "usage: agent_run <job.json>\n");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// Parse `text` with a tiny Mach program to check that it is valid json.
+#[cfg(not(windows))]
+fn json_ok(text: &str) -> bool {
+    let dir = temp_dir("json-ok");
+    let path = dir.join("data.json");
+    fs::write(&path, text).unwrap();
+    let src = "let j = json_parse(read_file(args()[0]))\nprint(len(json_write(j)) > 0)\n";
+    let prog = write_prog(&dir, "check.mach", src);
+    let out = Command::new(mach())
+        .arg("run")
+        .arg(&prog)
+        .arg(&path)
+        .output()
+        .expect("failed to start mach");
+    let ok = out.status.success() && stdout_of(&out).trim() == "true";
+    let _ = fs::remove_dir_all(&dir);
+    ok
+}
