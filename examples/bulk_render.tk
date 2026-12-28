@@ -1,0 +1,55 @@
+# Tiny template engine: for every file named on the command line, replace
+# "{{NAME}}" with "Tock" and write the result next to it as "<file>.out".
+#
+#   tock run examples/bulk_render.tk examples/data/template.txt
+#
+# Tock v0.1 has no directory listing or delete builtin, so this is the "batch
+# process many files" example. `tock build` makes a real binary you can call
+# from a shell loop too.
+
+fn starts_with_at(text: str, i: int, pat: str) -> bool {
+    let pn = len(pat)
+    if i + pn > len(text) {
+        return false
+    }
+    let j = 0
+    while j < pn {
+        if text[i + j] != pat[j] {
+            return false
+        }
+        j = j + 1
+    }
+    return true
+}
+
+fn replace(text: str, pat: str, rep: str) -> str {
+    let out = ""
+    let i = 0
+    let n = len(text)
+    let pn = len(pat)
+    while i < n {
+        if pn > 0 and starts_with_at(text, i, pat) {
+            out = out + rep
+            i = i + pn
+        } else {
+            out = out + text[i]
+            i = i + 1
+        }
+    }
+    return out
+}
+
+let a = args()
+if len(a) == 0 {
+    print("usage: bulk_render <file> [file...]")
+} else {
+    let rendered = 0
+    for path in a {
+        let text = read_file(path)
+        let out = replace(text, "{{NAME}}", "Tock")
+        let written = write_file(path + ".out", out)
+        print("wrote", path + ".out", written, "bytes")
+        rendered = rendered + 1
+    }
+    print("rendered", rendered, "file(s)")
+}

@@ -1,0 +1,3 @@
+Hello {{NAME}}!
+This line was rendered by {{NAME}} v0.1.
+{{NAME}} is a small scripting language that compiles to native code.

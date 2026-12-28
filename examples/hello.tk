@@ -1,0 +1,2 @@
+# The smallest Tock program.
+print("Hello from Tock!")

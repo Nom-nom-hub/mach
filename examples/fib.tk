@@ -1,0 +1,14 @@
+# Recursive Fibonacci, a quick look at how fast Tock runs.
+fn fib(n: int) -> int {
+    if n < 2 {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+let i = 0
+while i <= 15 {
+    print(i, fib(i))
+    i = i + 1
+}
+print("fib(30) =", fib(30))
