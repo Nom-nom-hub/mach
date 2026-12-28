@@ -61,7 +61,7 @@ usage:
   mach help                        show this help
 
 environment:
-  CC            C compiler to use (default: `clang`, then `gcc`)
+  CC            C compiler to use (default: clang, then gcc)
   MACH_CFLAGS   extra flags passed to the C compiler",
         VERSION
     );
