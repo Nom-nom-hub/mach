@@ -25,6 +25,8 @@ Mach is written in Rust. The compiler has a lexer, a parser, a static type check
 
 **Status: v0.2.** The surface is still deliberately small. This round added exactly three things on top of v0.1: script basics (list `push`, index assignment, `split`/`join`, `break`/`continue`), maps, and agent I/O (`json_parse`, `json_write`, `run_cmd`).
 
+`mach run` also keeps a cache of the binaries it builds now, so running the same unchanged script again does not call the C compiler. See [The `mach run` cache](#the-mach-run-cache).
+
 v0.2 builds on the v0.1 pull request (#1). Until #1 is merged, the v0.2 work lives on its own branch and pull request, based on `v0.1`.
 
 CI: [![CI](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml/badge.svg)](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml)
@@ -68,7 +70,7 @@ CLI:
 
 | Command | What it does |
 | --- | --- |
-| `mach run <file.mach> [args...]` | Compile to a temp binary, run it, delete the temp files. `args()` inside the program gets `[args...]`. |
+| `mach run <file.mach> [args...]` | Compile and run. The built binary is kept in the cache folder (see below), so a second run of the same file skips the C compiler. `args()` inside the program gets `[args...]`. |
 | `mach build <file.mach> [-o name]` | Compile and leave a native binary. Default name is the file stem in the current directory. |
 | `mach version` | Print the version. |
 | `mach help` | Print usage. |
@@ -79,6 +81,21 @@ Environment variables:
 | --- | --- |
 | `CC` | C compiler to call (default: `clang`, then `gcc`, then `cc`). |
 | `MACH_CFLAGS` | Extra flags added to the C compiler command line. |
+| `MACH_CACHE_DIR` | Folder for the `mach run` binary cache. Default: `mach-cache-<user>` inside the system temp folder. |
+
+### The `mach run` cache
+
+Calling the C compiler on every run makes an agent's quick `mach run script.mach` slower than `python3 script.py`. So `mach run` now keeps the binary it builds:
+
+- **Key.** The cache key is a hash of the source text plus the mach version, `CC`, `MACH_CFLAGS`, the OS and the CPU arch. Change the source (even one byte, or a comment), `CC` or `MACH_CFLAGS`, and the key changes, so the next run compiles again. Two files with the same text share one entry.
+- **Where.** `mach-cache-<user>` inside the system temp folder (`/tmp` on Linux), or the `MACH_CACHE_DIR` folder when that variable is set. On Unix the folder is created with permissions `0700` (only this user can read it). On Windows it is in the per-user temp folder.
+- **Hit.** `mach run` starts the cached binary directly with your arguments and returns its exit code. It does not run the C compiler or the Mach compiler.
+- **Miss.** `mach run` compiles to a temporary name in the cache folder, renames the binary to its hash name, then runs it. The rename is atomic on POSIX, so two runs at the same time cannot see a half-written binary.
+- **Fallback.** If the cache folder is missing and cannot be created, or cannot be written, `mach run` compiles in a normal temp folder and deletes it afterwards, exactly as v0.1 did. A bad cache never stops the program.
+- **Cleanup.** There is none: old entries stay until you delete the folder or the system clears the temp folder. `rm -rf /tmp/mach-cache-*` (or your `MACH_CACHE_DIR`) clears it. Any entry can simply be deleted; `mach run` compiles it again when needed.
+- `mach build` does not use the cache. It always compiles.
+
+One limit worth knowing: the key records the `CC` variable, not which compiler `mach` picks when `CC` is empty, and not the compiler's version. If you change your default compiler or upgrade it, delete the cache folder.
 
 Compile errors name the file and line:
 
@@ -111,33 +128,45 @@ Measured on December 28, 2026, on that Linux x86_64 cloud VM (2 vCPU), Rust 1.10
 
 | Task | Mach | Python 3 | Speedup |
 | --- | ---: | ---: | ---: |
-| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 16.68 ms | 2,038.61 ms | **122.2x** |
-| **String building**: 50,000 appends of `i` and `"\n"` into one string | 2.88 ms | 164.22 ms | **56.9x** |
-| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 6.30 ms | 149.17 ms | **23.7x** |
-| **Agent tool**: read a JSON job file, run the shell command in it, update `attempts`/`status`/`last_exit`/`last_output`, write the JSON back | 0.94 ms | 86.32 ms | **91.6x** |
-| **Startup**: hello world | 0.44 ms | 11.92 ms | 27.3x |
+| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 22.78 ms | 3,140.00 ms | **137.9x** |
+| **String building**: 50,000 appends of `i` and `"\n"` into one string | 4.33 ms | 416.25 ms | **96.1x** |
+| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 8.48 ms | 263.75 ms | **31.1x** |
+| **Agent tool**: read a JSON job file, run the shell command in it, update `attempts`/`status`/`last_exit`/`last_output`, write the JSON back | 1.74 ms | 152.63 ms | **87.9x** |
+| **Startup**: hello world | 0.50 ms | 17.35 ms | 34.8x |
+
+`mach run` vs Python for the same scripts (same run; "no cache" uses a fresh empty cache folder for every run, "warm" is the second run of the same file):
+
+| Script | `mach run`, no cache (compiles) | `mach run`, warm cache | `python3 script.py` |
+| --- | ---: | ---: | ---: |
+| `hello.mach` / `hello.py` | 67.21 ms | 1.86 ms | 17.35 ms |
+| agent tool + job | 530.45 ms | 2.07 ms | 152.63 ms |
+
+- **On a warm cache `mach run` wins.** The cached run costs about 1.3-1.4 ms more than the bare binary (2.03 ms vs 0.72 ms for `hello` in a separate check): reading the source, hashing it, one stat, and starting the child process. That is about 9x faster than Python on `hello` here and about 74x on the agent tool.
+- **On a cold cache `mach run` still loses to Python, plainly.** The first run of a new or changed script must call the C compiler, and gcc takes 67 ms for `hello` and 530 ms for the agent tool on this busy VM (the agent tool pulls in the JSON, list and map code from the 45 KB C runtime, so there is much more C to optimize at `-O3`). Python needs 17 ms and 153 ms for the same two scripts. The owner measured the same gap on a normal machine: `mach run hi.mach` 25.8 ms vs `python3 hi.py` 5.6 ms.
+- So Python wins the **first** run of a script, and Mach wins **every repeat run** of the same unchanged file. For an agent that runs the same tool again and again, the cache is what makes `mach run` faster than Python. For a one-off script, `python3` is still the faster start.
 
 Other numbers from the same machine:
 
 | Measurement | Time |
 | --- | ---: |
-| `mach run hello.mach` (Rust compile, C compile, run, cleanup) | 35.05 ms |
-| `mach build hello.mach` (mostly the C compiler) | ~30 ms |
+| `mach build hello.mach` (mostly the C compiler) | ~65 ms |
+| `mach run hello.mach`, warm cache (mach start, hash, start cached binary) | 1.86 ms |
 | Size of the built `hello` binary | 16,048 bytes |
 
-Where the agent tool time goes (same run, best of 5):
+Where the agent tool time goes (same run, best of 5, built binary, no `mach run`):
 
 | Part | Mach | Python 3 |
 | --- | ---: | ---: |
-| Total | 0.94 ms | 86.32 ms |
-| Language startup (hello world) | 0.44 ms (46%) | 11.92 ms (14%) |
-| Everything else (imports, JSON, file I/O, the shell command) | 0.50 ms | 74.40 ms |
+| Total | 1.74 ms | 152.63 ms |
+| Language startup (hello world) | 0.50 ms (29%) | 17.35 ms (11%) |
+| Everything else (imports, JSON, file I/O, the shell command) | 1.24 ms | 135.28 ms |
 
-- Both versions run the same shell command (`printf 'build ok\nline two\n'`) through the shell, so that cost is in both totals. It is small: `/bin/sh -c true` alone is about 0.45 ms on this machine.
-- On this VM, `python3 -c pass` takes about 11.9 ms, but `python3 -c "import json, subprocess"` takes about 85 ms. So most of Python's time in the agent tool is importing `json` and `subprocess`, not doing the task. The Python script uses only the standard library and the plain `subprocess.run(..., shell=True, stdout=PIPE)` call; nothing in it was written to be slow. On a machine with a faster or warmer disk the Python number will be lower, so check the import cost before you quote 91.6x.
+- Both versions run the same shell command (`printf 'build ok\nline two\n'`) through the shell, so that cost is in both totals. It is small: `/bin/sh -c true` alone is about 0.5-0.6 ms on this machine.
+- On this VM, `python3 -c pass` takes about 17 ms, but `python3 -c "import json, subprocess"` takes about 120 ms while the VM is busy (85 ms when it was quieter earlier the same day). So most of Python's time in the agent tool is importing `json` and `subprocess`, not doing the task. The Python script uses only the standard library and the plain `subprocess.run(..., shell=True, stdout=PIPE)` call; nothing in it was written to be slow. On a machine with a faster or warmer disk the Python number will be lower, so check the import cost before you quote 87.9x.
 - Python wins one thing here, not time: its JSON output keeps insertion order, while Mach writes hash-table order. Both versions write the same JSON data (the script compares the parsed JSON, not the bytes), but the key order in the two files differs.
-- On time, Python does not win any part of the agent tool task on this machine. Its startup share (14%) is lower than Mach's (46%) only because its total is much larger.
-- The Mach agent tool time is under 1 ms, close to the noise of this VM (repeat runs gave 0.94 to 1.03 ms). Read the agent tool speedup as "about 80-90x", not as an exact figure.
+- On time, Python does not win any part of the built-binary agent tool task on this machine. Its startup share (11%) is lower than Mach's (29%) only because its total is much larger.
+- The Mach agent tool time is small enough to feel the VM's noise (repeat runs gave 1.7 to 2.7 ms for Mach and 152 to 235 ms for Python). Read the speedup as "about 60-100x", not as an exact figure.
+- The VM got slower during these measurements than it was for the v0.1 table (the same Python `tight loop` was 1,880-1,960 ms before and 2,038-4,485 ms during this session). All the numbers in this section come from one run made while the VM was busy, so compare rows inside this section with each other, not with older numbers from other sessions.
 
 How to read these numbers:
 
@@ -147,7 +176,7 @@ How to read these numbers:
 - `bench/agent_tool.*` is the small-tool case that v0.2 was built for, in the shape of `examples/agent_run.mach`: read a JSON job file, run the command stored in it with `run_cmd` / `subprocess.run(shell=True)`, change four fields, write the JSON back. The program does almost no compute, so this benchmark is mostly about language startup and library cost, not loop speed.
 - Numbers depend on the machine, the compiler and the Python version, and the runs above vary by 10-20% with VM load. Rerun the script on your own box before you quote them.
 
-The honest summary, from this one small test VM: on these tasks Mach v0.2 is **about 23x to 120x faster than Python 3**. A built Mach program starts in **under half a millisecond**, and `mach build` takes about 30 ms once. The tight loop, string building and file reading benchmarks are the same programs as in v0.1; the agent tool benchmark is new in v0.2 and uses `json_parse`, `json_write` and `run_cmd`. The agent tool result says as much about Python's module import cost on this VM as about Mach, so read the notes above before you rely on it.
+The honest summary, from this one small test VM: on these tasks Mach v0.2 is **about 31x to 138x faster than Python 3**. A built Mach program starts in **under a millisecond**, `mach run` with a warm cache takes about **2 ms**, and `mach build` takes about 65 ms once. The tight loop, string building and file reading benchmarks are the same programs as in v0.1; the agent tool benchmark is new in v0.2 and uses `json_parse`, `json_write` and `run_cmd`. The agent tool result says as much about Python's module import cost on this VM as about Mach, so read the notes above before you rely on it. And the first `mach run` of a new script calls the C compiler, which takes longer than starting Python; only repeat runs of the same unchanged file are fast.
 
 ---
 
@@ -544,7 +573,7 @@ source .mach
 /tmp/mach-*/mach_prog.c
    │  clang / gcc  -O3 -std=c11
    ▼
-native binary  (temp binary for `run`, kept file for `build`)
+native binary  (cached binary for `run`, kept file for `build`)
 ```
 
 - `src/runtime.c` is `include_str!`-ed into the compiler and written into every generated C file. It holds the reference-counted string, list, map and JSON code, printing, file I/O, argument handling and `run_cmd`.
@@ -552,7 +581,7 @@ native binary  (temp binary for `run`, kept file for `build`)
 - `TkMap` is a small open-addressing hash table (FNV-1a hash, grows at 70% load, keys and values reference counted).
 - A `json` value is `TkJson`, a tagged tree node: null, bool, int, float (number), string, array or object. Array and object nodes reuse the `TkMap`/list storage. `json_parse` is a small hand-written recursive-descent parser; `json_write` is a small recursive writer with string escaping.
 - `json` ↔ concrete conversion is driven by generated `TkTypeDesc` descriptors (one static struct per distinct type used in a conversion), so the runtime walks the value and the C compiler optimizes the descriptor access away.
-- `mach run` compiles into a fresh temp directory and removes it after the program exits. `mach build` removes only its temp C file.
+- `mach run` looks up the binary cache first (see [The `mach run` cache](#the-mach-run-cache)). On a miss it compiles in the cache folder under a temp name and renames the binary to its hash name; with no usable cache folder it compiles into a fresh temp directory and removes it after the program exits, as in v0.1. `mach build` removes only its temp C file.
 
 Project layout:
 
@@ -573,7 +602,7 @@ bench/         benchmark scripts (Mach and Python versions) and bench.py
 cargo test --release
 ```
 
-The suite has 25 end-to-end tests that run the real `mach` binary:
+The suite has 26 end-to-end tests that run the real `mach` binary:
 
 - 8 language cases in `tests/cases/` (arithmetic, strings, lists, control flow, functions, scope, empty program, comments only) compared against expected output; unchanged from v0.1
 - builtins and `args`, including file write/read round trips and arguments with spaces and UTF-8
@@ -582,6 +611,7 @@ The suite has 25 end-to-end tests that run the real `mach` binary:
 - runtime errors (division by zero, modulo by zero, list and string bounds, missing files, bad write paths) plus 19 v0.2 cases (missing map/json key, bad json syntax, json type mismatches, json index bounds, `len` on a scalar json, empty `split` separator, list index assignment bounds) with exit code 1 and line numbers
 - v0.2 behavior tests: `v02_lists_strings_control`, `v02_maps`, `v02_json`, `v02_run_cmd` (skipped on Windows)
 - CLI behavior (`version`, `help`, usage errors, `build` default and `-o` output names, compile error exit codes)
+- the `mach run` binary cache (`run_uses_the_binary_cache`): the first run fills the cache with one binary; the second run prints the same output and does not rewrite the cached binary (same modified time, still one file); replacing that cached file with a different program changes the output of the next run, which proves the second run executes the cache and does not recompile; editing the source makes the next run compile again (a second cache entry appears); an unusable cache folder (`MACH_CACHE_DIR` pointing at a file) still runs the program; exit codes, stderr and arguments stay correct on cached runs
 - every example in `examples/` with its expected output, including `tour.mach` and `agent_run.mach` (the job runner is run on a temp copy of `job.json`: success, a second run that increments `attempts`, a failing command, and the usage message)
 
 During development the v0.2 feature stress program was also compiled with `-fsanitize=address,undefined` and run with leak detection on: no memory errors and no leaks. The generated C for the new examples compiles with no warnings under gcc `-Wall -Wextra`.
