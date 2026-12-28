@@ -1,0 +1,26 @@
+let x = 5
+if x < 3 { print("small") } elif x < 6 { print("medium") } elif x < 10 { print("large") } else { print("huge") }
+if x == 5 { print("five") }
+let i = 0
+let out = ""
+while i < 5 {
+    if i % 2 == 0 { out = out + i + "," }
+    i = i + 1
+}
+print(out)
+fn say(tag: str, r: bool) -> bool {
+    print(tag)
+    return r
+}
+print(say("a", false) and say("b", true))
+print(say("c", true) or say("d", false))
+print(say("e", true) and say("f", true))
+print(not false, not (1 > 2), true or false and false)
+let n = 0
+let keep = true
+while keep {
+    n = n + 1
+    if n == 3 { print("three") }
+    if n >= 5 { keep = false }
+}
+print(n)

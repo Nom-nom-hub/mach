@@ -1,0 +1,33 @@
+let xs = [1, 2, 3]
+print(len(xs), xs[0], xs[2])
+let ys = [1, 2.5, 3]
+print(ys[0], ys[1], ys[2])
+let ss = ["a", "b", "c"]
+print(ss[1], len(ss))
+let bs = [true, false]
+print(bs[0], bs[1])
+let empty: [int] = []
+print(len(empty))
+let nested = [[1, 2], [3], []]
+let total = 0
+for row in nested {
+    for v in row {
+        total = total + v
+    }
+}
+print(total, nested[0][1], len(nested[2]))
+let words = ["one", "two", "three"]
+let out = ""
+for w in words {
+    out = out + w + "-"
+}
+print(out)
+fn first(xs: [int]) -> int { return xs[0] }
+fn sum(xs: [int]) -> int {
+    let s = 0
+    for x in xs { s = s + x }
+    return s
+}
+print(first([9, 8]), sum(xs), sum([4, 5, 6]))
+let copy = xs
+for x in copy { print(x) }
