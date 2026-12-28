@@ -14,6 +14,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// Bump this to throw away every cached `mach run` binary after a change to
+/// the cache layout or the compile rules.
+const CACHE_FORMAT: &str = "mach-run-cache-1";
+
 #[cfg(windows)]
 const EXE_SUFFIX: &str = ".exe";
 #[cfg(not(windows))]
@@ -55,14 +59,16 @@ fn print_help() {
         "Mach {} - a small scripting language that compiles to native code
 
 usage:
-  mach run <file.mach> [args...]     compile to a temp binary and run it
+  mach run <file.mach> [args...]     compile (with a binary cache) and run it
   mach build <file.mach> [-o name]   compile to a native binary
   mach version                     print the version
   mach help                        show this help
 
 environment:
-  CC            C compiler to use (default: clang, then gcc)
-  MACH_CFLAGS   extra flags passed to the C compiler",
+  CC              C compiler to use (default: clang, then gcc)
+  MACH_CFLAGS     extra flags passed to the C compiler
+  MACH_CACHE_DIR  folder for the `mach run` binary cache
+                  (default: mach-cache-<user> in the temp folder)",
         VERSION
     );
 }
@@ -70,7 +76,12 @@ environment:
 /// Compile a Mach source file all the way to C source text.
 fn compile_to_c(path: &str) -> Result<String, String> {
     let src = fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {}", path, e))?;
-    let tokens = lexer::lex(&src).map_err(|e| format!("{}:{}", path, e))?;
+    compile_src_to_c(path, &src)
+}
+
+/// Compile already-read Mach source text to C source text.
+fn compile_src_to_c(path: &str, src: &str) -> Result<String, String> {
+    let tokens = lexer::lex(src).map_err(|e| format!("{}:{}", path, e))?;
     let mut program = parser::parse(tokens).map_err(|e| format!("{}:{}", path, e))?;
     let sigs = checker::check(&mut program).map_err(|e| format!("{}:{}", path, e))?;
     Ok(codegen::generate(&program, &sigs))
@@ -83,10 +94,7 @@ struct TempDir {
 impl TempDir {
     fn new() -> Result<TempDir, String> {
         let base = env::temp_dir();
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+        let nanos = nanos_now();
         for attempt in 0..100u32 {
             let dir = base.join(format!(
                 "mach-{}-{}-{}",
@@ -116,6 +124,91 @@ impl Drop for TempDir {
     }
 }
 
+fn nanos_now() -> u128 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+}
+
+// ---------------------------------------------------------------------------
+// `mach run` binary cache
+//
+// The cache key is a 64-bit FNV-1a hash of everything that can change the
+// built binary: the cache format, the mach version, the OS and CPU arch, the
+// CC and MACH_CFLAGS variables, and the source text. A cache entry is one
+// executable file named after that hash. Compilation goes to a unique temp
+// name in the cache folder and is renamed into place, so two runs at the same
+// time cannot see a half-written binary.
+// ---------------------------------------------------------------------------
+
+fn fnv1a64(h: &mut u64, data: &[u8]) {
+    for &b in data {
+        *h ^= b as u64;
+        *h = h.wrapping_mul(0x100000001b3);
+    }
+    // Separator, so ("ab", "c") and ("a", "bc") hash differently.
+    *h ^= 0xff;
+    *h = h.wrapping_mul(0x100000001b3);
+}
+
+fn cache_key(src: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for part in [
+        CACHE_FORMAT,
+        VERSION,
+        env::consts::OS,
+        env::consts::ARCH,
+        &env::var("CC").unwrap_or_default(),
+        &env::var("MACH_CFLAGS").unwrap_or_default(),
+        src,
+    ] {
+        fnv1a64(&mut h, part.as_bytes());
+    }
+    h
+}
+
+/// The folder that holds cached binaries, or `None` when it cannot be used.
+fn cache_dir() -> Option<PathBuf> {
+    let dir = match env::var_os("MACH_CACHE_DIR") {
+        Some(v) if !v.is_empty() => PathBuf::from(v),
+        _ => {
+            let raw = env::var("USER")
+                .or_else(|_| env::var("USERNAME"))
+                .or_else(|_| env::var("LOGNAME"))
+                .unwrap_or_else(|_| "user".to_string());
+            let user: String = raw
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            env::temp_dir().join(format!("mach-cache-{}", user))
+        }
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        // Create it readable and writable only by this user.
+        let _ = fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
+    }
+    #[cfg(not(unix))]
+    {
+        if fs::create_dir_all(&dir).is_err() {
+            return None;
+        }
+    }
+    if dir.is_dir() {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
 fn find_cc() -> Result<(String, Vec<String>), String> {
     if let Ok(cc) = env::var("CC") {
         let mut parts = cc.split_whitespace();
@@ -138,10 +231,9 @@ fn find_cc() -> Result<(String, Vec<String>), String> {
     Err("no C compiler found: install clang or gcc, or set the CC variable".to_string())
 }
 
-/// Write `c_src` to a C file in `dir` and compile it to `out`.
-fn compile_c(c_src: &str, dir: &Path, out: &Path) -> Result<(), String> {
-    let c_path = dir.join("mach_prog.c");
-    fs::write(&c_path, c_src)
+/// Write `c_src` to `c_path` and compile it to `out`.
+fn compile_c(c_src: &str, c_path: &Path, out: &Path) -> Result<(), String> {
+    fs::write(c_path, c_src)
         .map_err(|e| format!("cannot write `{}`: {}", c_path.display(), e))?;
     let (cc, base_args) = find_cc()?;
     let mut cmd = Command::new(&cc);
@@ -151,7 +243,7 @@ fn compile_c(c_src: &str, dir: &Path, out: &Path) -> Result<(), String> {
         .arg("-w")
         .arg("-o")
         .arg(out)
-        .arg(&c_path);
+        .arg(c_path);
     if let Ok(extra) = env::var("MACH_CFLAGS") {
         for f in extra.split_whitespace() {
             cmd.arg(f);
@@ -167,27 +259,8 @@ fn compile_c(c_src: &str, dir: &Path, out: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn cmd_run(file: &str, prog_args: &[String]) -> ExitCode {
-    let c_src = match compile_to_c(file) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("mach: {}", e);
-            return ExitCode::from(1);
-        }
-    };
-    let dir = match TempDir::new() {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("mach: {}", e);
-            return ExitCode::from(1);
-        }
-    };
-    let bin = dir.path.join(format!("mach_prog{}", EXE_SUFFIX));
-    if let Err(e) = compile_c(&c_src, &dir.path, &bin) {
-        eprintln!("mach: {}", e);
-        return ExitCode::from(1);
-    }
-    match Command::new(&bin).args(prog_args).status() {
+fn run_binary(bin: &Path, prog_args: &[String]) -> ExitCode {
+    match Command::new(bin).args(prog_args).status() {
         Ok(status) => {
             let code = status.code().unwrap_or(1);
             ExitCode::from((code & 0xff) as u8)
@@ -197,6 +270,80 @@ fn cmd_run(file: &str, prog_args: &[String]) -> ExitCode {
             ExitCode::from(1)
         }
     }
+}
+
+fn cmd_run(file: &str, prog_args: &[String]) -> ExitCode {
+    let src = match fs::read_to_string(file) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("mach: cannot read `{}`: {}", file, e);
+            return ExitCode::from(1);
+        }
+    };
+
+    // Cache hit: run the cached binary and skip the compiler.
+    let cache = cache_dir();
+    let key = cache_key(&src);
+    if let Some(dir) = &cache {
+        let bin = dir.join(format!("{:016x}{}", key, EXE_SUFFIX));
+        if bin.is_file() {
+            return run_binary(&bin, prog_args);
+        }
+    }
+
+    let c_src = match compile_src_to_c(file, &src) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("mach: {}", e);
+            return ExitCode::from(1);
+        }
+    };
+
+    // Cache miss: compile, then keep the binary in the cache folder.
+    if let Some(dir) = &cache {
+        let stem = format!(".tmp-{}-{}-{}", std::process::id(), nanos_now(), key);
+        let c_path = dir.join(format!("{}.c", stem));
+        let tmp_bin = dir.join(format!("{}{}", stem, EXE_SUFFIX));
+        let compiled = compile_c(&c_src, &c_path, &tmp_bin);
+        let _ = fs::remove_file(&c_path);
+        if compiled.is_ok() {
+            let bin = dir.join(format!("{:016x}{}", key, EXE_SUFFIX));
+            // Atomic on POSIX. On Windows the rename fails if the file is
+            // there, so remove the old entry and try once more.
+            let moved = match fs::rename(&tmp_bin, &bin) {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    let _ = fs::remove_file(&bin);
+                    fs::rename(&tmp_bin, &bin).map_err(|_| e)
+                }
+            };
+            if moved.is_ok() {
+                return run_binary(&bin, prog_args);
+            }
+            // Could not move it into place: run it under the temp name and
+            // clean up. The next run will compile again.
+            let code = run_binary(&tmp_bin, prog_args);
+            let _ = fs::remove_file(&tmp_bin);
+            return code;
+        }
+        // The cache folder could not be written (or the C compiler failed):
+        // fall through and compile in a normal temp directory, which either
+        // runs the program or reports the real compiler error.
+    }
+
+    let dir = match TempDir::new() {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("mach: {}", e);
+            return ExitCode::from(1);
+        }
+    };
+    let bin = dir.path.join(format!("mach_prog{}", EXE_SUFFIX));
+    if let Err(e) = compile_c(&c_src, &dir.path.join("mach_prog.c"), &bin) {
+        eprintln!("mach: {}", e);
+        return ExitCode::from(1);
+    }
+    run_binary(&bin, prog_args)
 }
 
 fn cmd_build(args: &[String]) -> ExitCode {
@@ -254,7 +401,7 @@ fn cmd_build(args: &[String]) -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    if let Err(e) = compile_c(&c_src, &dir.path, &out_path) {
+    if let Err(e) = compile_c(&c_src, &dir.path.join("mach_prog.c"), &out_path) {
         eprintln!("mach: {}", e);
         return ExitCode::from(1);
     }

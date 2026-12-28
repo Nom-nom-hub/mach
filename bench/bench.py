@@ -23,6 +23,7 @@ import platform
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -88,6 +89,48 @@ def best_agent_time(cmd, job, template, runs):
         t0 = time.perf_counter()
         proc = subprocess.run(cmd + [str(job)], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         t1 = time.perf_counter()
+        if proc.returncode != 0:
+            sys.exit(f"command failed: {' '.join(map(str, cmd))}\n{proc.stderr.decode()}")
+        times.append(t1 - t0)
+        out = proc.stdout.decode().strip()
+    return min(times), out
+
+
+def warm_up(cmd, cache_dir, prepare=None):
+    """One untimed `mach run` with cache_dir, so the next runs hit the cache."""
+    env = dict(os.environ)
+    env["MACH_CACHE_DIR"] = str(cache_dir)
+    if prepare is not None:
+        prepare()
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+    if proc.returncode != 0:
+        sys.exit(f"command failed: {' '.join(map(str, cmd))}\n{proc.stderr.decode()}")
+
+
+def best_mach_run(cmd, runs, cold, cache_dir, prepare=None):
+    """Best time for `mach run`.
+
+    cold=True: use a fresh, empty cache folder for every run, so the C
+    compiler runs every time. cold=False: reuse cache_dir, which is already
+    warm, so `mach run` just starts the cached binary.
+    """
+    times = []
+    out = None
+    for _ in range(runs):
+        env = dict(os.environ)
+        tmp = None
+        if cold:
+            tmp = tempfile.mkdtemp(prefix="mach-bench-cache-")
+            env["MACH_CACHE_DIR"] = tmp
+        else:
+            env["MACH_CACHE_DIR"] = str(cache_dir)
+        if prepare is not None:
+            prepare()
+        t0 = time.perf_counter()
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        t1 = time.perf_counter()
+        if tmp is not None:
+            shutil.rmtree(tmp, ignore_errors=True)
         if proc.returncode != 0:
             sys.exit(f"command failed: {' '.join(map(str, cmd))}\n{proc.stderr.decode()}")
         times.append(t1 - t0)
@@ -187,9 +230,51 @@ def main():
     )
     print("  (the rest is the same shell command in both, plus file I/O and JSON work)")
 
-    # End-to-end `mach run` includes the C compile step.
-    t_run = best_time([str(MACH), "run", str(BENCH / "hello.mach")], max(3, args.runs // 2))
-    print(f"\n`mach run hello.mach` (compile + run): {fmt_ms(t_run)} ms")
+    # End-to-end `mach run`: first run with no cache (it calls the C compiler)
+    # and second run with a warm cache (it just runs the cached binary), next
+    # to the same work in Python.
+    run_cache = WORK / "run-cache"
+    shutil.rmtree(run_cache, ignore_errors=True)
+    run_rows = []
+
+    hello_path = BENCH / "hello.mach"
+    hello_run_cmd = [str(MACH), "run", str(hello_path)]
+    t_hello_cold, hello_cold_out = best_mach_run(hello_run_cmd, max(3, args.runs), True, run_cache)
+    warm_up(hello_run_cmd, run_cache)
+    t_hello_warm, hello_warm_out = best_mach_run(hello_run_cmd, startup_runs, False, run_cache)
+    if hello_cold_out != "Hello from Mach!" or hello_warm_out != "Hello from Mach!":
+        sys.exit(f"unexpected `mach run` hello output: {hello_warm_out!r}")
+    run_rows.append(("hello.mach", t_hello_cold, t_hello_warm, t_py_hello))
+
+    agent_path = BENCH / "agent_tool.mach"
+    reset_job = lambda: shutil.copyfile(template, mach_job)
+    t_agent_cold, agent_cold_out = best_mach_run(
+        [str(MACH), "run", str(agent_path), str(mach_job)], max(3, args.runs), True, run_cache, reset_job
+    )
+    warm_up([str(MACH), "run", str(agent_path), str(mach_job)], run_cache, reset_job)
+    t_agent_warm, agent_warm_out = best_mach_run(
+        [str(MACH), "run", str(agent_path), str(mach_job)], args.runs, False, run_cache, reset_job
+    )
+    # The job file from the last warm run must hold the same data as before.
+    if (
+        agent_cold_out != py_summary
+        or agent_warm_out != py_summary
+        or json.loads(mach_job.read_text(encoding="utf-8")) != expected
+    ):
+        sys.exit(
+            f"unexpected `mach run` agent output: cold={agent_cold_out!r} "
+            f"warm={agent_warm_out!r} expected={py_summary!r}"
+        )
+    run_rows.append(("agent tool + job", t_agent_cold, t_agent_warm, t_agent_py))
+
+    print()
+    print("`mach run`: no cache = compiles first, warm cache = runs the cached binary")
+    print(f"{'script':<28} {'mach run, no cache':>20} {'mach run, warm':>16} {'python3':>12}")
+    for label, t_cold, t_warm, t_py in run_rows:
+        print(
+            f"{label:<28} {fmt_ms(t_cold):>17} ms {fmt_ms(t_warm):>13} ms {fmt_ms(t_py):>9} ms"
+        )
+    print("  (cold = a fresh empty cache folder for every run; warm = the same file run again)")
     print("(`mach build` once, then the binary runs in about a millisecond.)")
 
 
