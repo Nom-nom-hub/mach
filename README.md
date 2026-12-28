@@ -103,33 +103,51 @@ The claim is not a slogan here. Run it yourself:
 python3 bench/bench.py --runs 5
 ```
 
-The script generates the input file, builds each Mach program with `mach build`, checks that Mach and Python print the same result, and reports the best wall-clock time over 5 runs for each task. Both languages run the **same algorithm** on the same input. The Mach side is the compiled native binary; the Python side is `python3 script.py`.
+The script generates the input file, builds each Mach program with `mach build`, checks that Mach and Python give the same result, and reports the best wall-clock time over 5 runs for each task. Both languages run the **same algorithm** on the same input. The Mach side is the compiled native binary; the Python side is `python3 script.py`. For the agent tool task it also checks that both versions print the same summary and write the same JSON data to the job file.
 
-Measured on December 28, 2026, on a Linux x86_64 cloud VM (2 vCPU), Rust 1.101.0, gcc 13.3.0, Python 3.12.3:
+**These numbers come from one small shared cloud VM (2 vCPU).** Treat them as a rough guide, not a promise, and rerun the script on your own machine before you quote them.
+
+Measured on December 28, 2026, on that Linux x86_64 cloud VM (2 vCPU), Rust 1.101.0, gcc 13.3.0, Python 3.12.3:
 
 | Task | Mach | Python 3 | Speedup |
 | --- | ---: | ---: | ---: |
-| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 17.26 ms | 1,962.23 ms | **113.7x** |
-| **String building**: 50,000 appends of `i` and `"\n"` into one string | 3.00 ms | 171.78 ms | **57.3x** |
-| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 6.61 ms | 153.10 ms | **23.2x** |
-| **Startup**: hello world | 0.45 ms | 13.06 ms | 29.0x |
+| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 16.68 ms | 2,038.61 ms | **122.2x** |
+| **String building**: 50,000 appends of `i` and `"\n"` into one string | 2.88 ms | 164.22 ms | **56.9x** |
+| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 6.30 ms | 149.17 ms | **23.7x** |
+| **Agent tool**: read a JSON job file, run the shell command in it, update `attempts`/`status`/`last_exit`/`last_output`, write the JSON back | 0.94 ms | 86.32 ms | **91.6x** |
+| **Startup**: hello world | 0.44 ms | 11.92 ms | 27.3x |
 
 Other numbers from the same machine:
 
 | Measurement | Time |
 | --- | ---: |
-| `mach run hello.mach` (Rust compile, C compile, run, cleanup) | 36.27 ms |
+| `mach run hello.mach` (Rust compile, C compile, run, cleanup) | 35.05 ms |
 | `mach build hello.mach` (mostly the C compiler) | ~30 ms |
 | Size of the built `hello` binary | 16,048 bytes |
+
+Where the agent tool time goes (same run, best of 5):
+
+| Part | Mach | Python 3 |
+| --- | ---: | ---: |
+| Total | 0.94 ms | 86.32 ms |
+| Language startup (hello world) | 0.44 ms (46%) | 11.92 ms (14%) |
+| Everything else (imports, JSON, file I/O, the shell command) | 0.50 ms | 74.40 ms |
+
+- Both versions run the same shell command (`printf 'build ok\nline two\n'`) through the shell, so that cost is in both totals. It is small: `/bin/sh -c true` alone is about 0.45 ms on this machine.
+- On this VM, `python3 -c pass` takes about 11.9 ms, but `python3 -c "import json, subprocess"` takes about 85 ms. So most of Python's time in the agent tool is importing `json` and `subprocess`, not doing the task. The Python script uses only the standard library and the plain `subprocess.run(..., shell=True, stdout=PIPE)` call; nothing in it was written to be slow. On a machine with a faster or warmer disk the Python number will be lower, so check the import cost before you quote 91.6x.
+- Python wins one thing here, not time: its JSON output keeps insertion order, while Mach writes hash-table order. Both versions write the same JSON data (the script compares the parsed JSON, not the bytes), but the key order in the two files differs.
+- On time, Python does not win any part of the agent tool task on this machine. Its startup share (14%) is lower than Mach's (46%) only because its total is much larger.
+- The Mach agent tool time is under 1 ms, close to the noise of this VM (repeat runs gave 0.94 to 1.03 ms). Read the agent tool speedup as "about 80-90x", not as an exact figure.
 
 How to read these numbers:
 
 - `bench/tight_loop.*` is the pure compute case: integer arithmetic in a `while` loop. Mach's static types let the C compiler keep everything in registers, so the loop compiles to simple integer instructions.
 - `bench/string_build.*` does one append per iteration. Mach grows the string in place when it is the only owner, the same idea as CPython's `+=` fast path, but without interpreter overhead.
 - `bench/file_read.*` is a byte-by-byte scan written the same way in both languages. Python's C-level helpers (`str.split()`, `bytes.count()`) would close most of this gap; a Python program that uses those helpers is still usually several times slower than Mach, but the benchmark measures the loop, not the library call.
-- Numbers depend on the machine, the compiler and the Python version, and the v0.2 runs above vary by 10-20% with VM load. Rerun the script on your own box before you quote them.
+- `bench/agent_tool.*` is the small-tool case that v0.2 was built for, in the shape of `examples/agent_run.mach`: read a JSON job file, run the command stored in it with `run_cmd` / `subprocess.run(shell=True)`, change four fields, write the JSON back. The program does almost no compute, so this benchmark is mostly about language startup and library cost, not loop speed.
+- Numbers depend on the machine, the compiler and the Python version, and the runs above vary by 10-20% with VM load. Rerun the script on your own box before you quote them.
 
-The honest summary: on these tasks Mach v0.2 is **23x to 114x faster than Python 3**, starts in **under half a millisecond**, and `mach build` takes about 30 ms once. These benchmarks do not use the new v0.2 features; they are the same three programs as in v0.1, and they run unchanged.
+The honest summary, from this one small test VM: on these tasks Mach v0.2 is **about 23x to 120x faster than Python 3**. A built Mach program starts in **under half a millisecond**, and `mach build` takes about 30 ms once. The tight loop, string building and file reading benchmarks are the same programs as in v0.1; the agent tool benchmark is new in v0.2 and uses `json_parse`, `json_write` and `run_cmd`. The agent tool result says as much about Python's module import cost on this VM as about Mach, so read the notes above before you rely on it.
 
 ---
 
@@ -568,7 +586,10 @@ The suite has 25 end-to-end tests that run the real `mach` binary:
 
 During development the v0.2 feature stress program was also compiled with `-fsanitize=address,undefined` and run with leak detection on: no memory errors and no leaks. The generated C for the new examples compiles with no warnings under gcc `-Wall -Wextra`.
 
-CI runs `cargo build --release`, `cargo test --release`, one example, and a one-run benchmark smoke test on Ubuntu and macOS (`.github/workflows/ci.yml`).
+CI (`.github/workflows/ci.yml`) has two jobs:
+
+- `Test (ubuntu-latest)` runs `cargo build --release`, `cargo test --release`, one example, and the benchmark smoke test (`python3 bench/bench.py --runs 1`, which includes the agent tool). **This job gates pull requests.**
+- `Test (macos-latest, manual)` runs the build, the tests and the example on macOS, but only when started by hand (Actions -> CI -> Run workflow). The hosted macOS runner was not available for the v0.1 run on `ee82f08`: that job sat in the queue for 15 minutes, never got a runner, and was cancelled, which failed the whole run even though the Ubuntu job passed. So macOS does not gate pull requests.
 
 ---
 
