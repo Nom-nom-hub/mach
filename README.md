@@ -21,9 +21,11 @@ $ mach run examples/fib.mach
 fib(30) = 832040
 ```
 
-Mach is written in Rust. The compiler has a lexer, a parser, a static type checker and a C code generator. It emits C and calls the system C compiler (`clang`, or `gcc` when `clang` is missing) with `-O3`. That is how v0.1 gets C speed without hand-written machine code.
+Mach is written in Rust. The compiler has a lexer, a parser, a static type checker and a C code generator. It emits C and calls the system C compiler (`clang`, or `gcc` when `clang` is missing) with `-O3`.
 
-**Status: v0.1.** The surface is deliberately small. Three new features per round, not thirty.
+**Status: v0.2.** The surface is still deliberately small. This round added exactly three things on top of v0.1: script basics (list `push`, index assignment, `split`/`join`, `break`/`continue`), maps, and agent I/O (`json_parse`, `json_write`, `run_cmd`).
+
+v0.2 builds on the v0.1 pull request (#1). Until #1 is merged, the v0.2 work lives on its own branch and pull request, based on `v0.1`.
 
 CI: [![CI](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml/badge.svg)](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml)
 
@@ -43,6 +45,7 @@ cargo build --release
 
 ./target/release/mach run examples/hello.mach
 ./target/release/mach run examples/fib.mach
+./target/release/mach run examples/tour.mach
 ./target/release/mach run examples/word_count.mach examples/data/words.txt
 ```
 
@@ -106,27 +109,27 @@ Measured on December 28, 2026, on a Linux x86_64 cloud VM (2 vCPU), Rust 1.101.0
 
 | Task | Mach | Python 3 | Speedup |
 | --- | ---: | ---: | ---: |
-| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 16.60 ms | 2,235.90 ms | **134.7x** |
-| **String building**: 50,000 appends of `i` and `"\n"` into one string | 3.91 ms | 188.74 ms | **48.3x** |
-| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 6.78 ms | 179.09 ms | **26.4x** |
-| **Startup**: hello world | 0.29 ms | 10.95 ms | 38.4x |
+| **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 17.26 ms | 1,962.23 ms | **113.7x** |
+| **String building**: 50,000 appends of `i` and `"\n"` into one string | 3.00 ms | 171.78 ms | **57.3x** |
+| **File reading**: read a 20,000-line, 944 KB file, scan every byte, count lines/words/bytes | 6.61 ms | 153.10 ms | **23.2x** |
+| **Startup**: hello world | 0.45 ms | 13.06 ms | 29.0x |
 
 Other numbers from the same machine:
 
 | Measurement | Time |
 | --- | ---: |
-| `mach run bench/hello.mach` (Rust compile, C compile, run, cleanup) | 26.90 ms |
-| `mach build bench/hello.mach` (mostly the C compiler) | ~30 ms |
+| `mach run hello.mach` (Rust compile, C compile, run, cleanup) | 36.27 ms |
+| `mach build hello.mach` (mostly the C compiler) | ~30 ms |
 | Size of the built `hello` binary | 16,048 bytes |
 
 How to read these numbers:
 
 - `bench/tight_loop.*` is the pure compute case: integer arithmetic in a `while` loop. Mach's static types let the C compiler keep everything in registers, so the loop compiles to simple integer instructions.
-- `bench/string_build.*` does one append per iteration. Mach grows the string in place when it is the only owner, the same idea as CPython's `+=` fast path, but without interpreter overhead. This is 48x, not 135x, because CPython's `+=` is already well optimized.
+- `bench/string_build.*` does one append per iteration. Mach grows the string in place when it is the only owner, the same idea as CPython's `+=` fast path, but without interpreter overhead.
 - `bench/file_read.*` is a byte-by-byte scan written the same way in both languages. Python's C-level helpers (`str.split()`, `bytes.count()`) would close most of this gap; a Python program that uses those helpers is still usually several times slower than Mach, but the benchmark measures the loop, not the library call.
-- Numbers depend on the machine, the compiler and the Python version. Rerun the script on your own box before you quote them.
+- Numbers depend on the machine, the compiler and the Python version, and the v0.2 runs above vary by 10-20% with VM load. Rerun the script on your own box before you quote them.
 
-The honest summary: on these tasks Mach v0.1 is **26x to 135x faster than Python 3**, starts in **about a third of a millisecond**, and `mach build` takes about 30 ms once.
+The honest summary: on these tasks Mach v0.2 is **23x to 114x faster than Python 3**, starts in **under half a millisecond**, and `mach build` takes about 30 ms once. These benchmarks do not use the new v0.2 features; they are the same three programs as in v0.1, and they run unchanged.
 
 ---
 
@@ -140,23 +143,39 @@ The honest summary: on these tasks Mach v0.1 is **26x to 135x faster than Python
 | `examples/word_count.mach` | Read a file, scan characters, return a list. Like `wc`. | `mach run examples/word_count.mach examples/data/words.txt` |
 | `examples/csv_total.mach` | Parse a CSV file by hand and sum one column. | `mach run examples/csv_total.mach examples/data/sales.csv 2` |
 | `examples/bulk_render.mach` | Template replace over many files, writes `<file>.out`. | `mach run examples/bulk_render.mach examples/data/template.txt` |
+| `examples/tour.mach` | A short tour of every v0.2 feature: `push`, index assignment, `split`/`join`, `break`/`continue`, maps with `in`/`keys`/`values`. | `mach run examples/tour.mach` |
+| `examples/agent_run.mach` | **Agent tool**: read a JSON job file, run its shell command with `run_cmd`, change fields (`attempts`, `status`, `last_exit`, `last_output`), write the JSON back. | `mach run examples/agent_run.mach examples/data/job.json` |
 
-About the two example ideas that were on the wish list:
+`examples/data/job.json` is the job file for `agent_run.mach`:
 
-- **Rename files** does not fit in v0.1. The std has no directory listing and no rename or delete builtin, so a program cannot discover files or move them. `bulk_render.mach` covers the "batch process files" shape that does fit (read, transform, write), and a shell loop can call a `mach build` binary on each file.
-- **Tiny HTTP GET** does not fit in v0.1 either. There is no socket or network builtin, and `read_file` only opens local files.
+```json
+{
+  "name": "build-report",
+  "command": "printf 'build ok'",
+  "attempts": 0,
+  "status": "pending"
+}
+```
 
-Both are good candidates for a later round, as long as the std stays small.
+After one run it looks like this (key order follows the hash table, so the order can differ):
+
+```json
+{"command":"printf 'build ok'","last_exit":0,"status":"ok","name":"build-report","attempts":1,"last_output":"build ok"}
+```
+
+`agent_run.mach` is the whole tool: read a file, parse JSON, run a command, set fields, serialize, write the file back, print a one-line summary. Run it twice and `attempts` becomes 2. Point it at a file whose `command` is `exit 3` and the status becomes `failed` with `last_exit` 3.
+
+About the "rename files" idea from the v0.1 wish list: there is still no `list_dir`, `rename` or `remove` builtin. In v0.2 a script can call those tools through `run_cmd` (for example `run_cmd("mv a.txt b.txt")`) and check the `code` field. A builtin directory listing is still a good candidate for a later round.
 
 ---
 
-## Language reference (v0.1)
+## Language reference (v0.2)
 
 ### A program
 
 A `.mach` file is a list of top-level statements plus zero or more `fn` definitions. Top-level statements run in order as the body of `main`. Functions can only be defined at top level.
 
-Comments start with `#` and run to the end of the line. Newlines and indentation do not matter; blocks use `{ }`.
+Comments start with `#` and run to the end of the line. Newlines and indentation do not matter; blocks use `{ }`. Statements are separated by newlines or by `{ }` blocks; a `;` is not a token.
 
 ### Types
 
@@ -169,9 +188,26 @@ Mach is statically typed, so the compiler can emit plain C types.
 | `bool` | `true` or `false` |
 | `str` | Byte string (UTF-8 text). `len` counts bytes. |
 | `[T]` | List whose elements all have type `T`, for example `[int]` or `[str]` |
+| `{str: T}` | Map from `str` keys to values of type `T`, for example `{str: int}` |
+| `json` | A parsed or built JSON value (object, array, string, number, bool or null) |
 | `void` | No value (only for function return types) |
 
 `int` values convert to `float` automatically where a `float` is expected (function arguments, `return`, annotated `let`). There is no other implicit conversion.
+
+`json` is the one dynamic type. Anything JSON-compatible (`int`, `float`, `bool`, `str`, `[T]`, `{str: V}`, `json`, and lists/maps built from those) converts to `json` automatically, and a `json` value converts to a concrete type where the concrete type is expected (annotated `let`, assignment, function argument, `return`). The conversion is checked at run time and stops with a runtime error on a mismatch:
+
+```mach
+let j = json_parse("{\"a\": 1, \"b\": \"two\"}")
+let n: int = j["a"]        # ok
+let s: str = j["a"]        # runtime error: expected a json string, found number
+```
+
+A `json` value has no static type inside, so arithmetic and comparisons on it are compile errors. Assign it to a typed variable first:
+
+```mach
+let prev: int = job["attempts"]
+let next: int = prev + 1
+```
 
 ### Bindings and assignment
 
@@ -181,6 +217,10 @@ let name = "Mach"            # str
 let ratio = 1.5              # float
 let empty: [int] = []        # annotation needed for an empty list
 let mixed = [1, 2.5, 3]      # [float]: ints promote to float
+let counts: {str: int} = {}  # annotation needed for an empty map
+let flags = {"on": true}     # {str: bool}
+let cfg = {"a": 1, "b": "x"} # error: map values must all have the same type
+# let any: json = {"a": 1, "b": "x"}  # in a json context, mixed values are fine
 
 count = count + 1            # assignment to an existing variable
 ```
@@ -189,14 +229,18 @@ count = count + 1            # assignment to an existing variable
 - A variable can be assigned again only with the same type (or an `int` into a `float` variable).
 - A name cannot be declared twice in the same block. An inner block may shadow an outer name.
 - Top-level variables are local to `main`. Functions cannot see them; use parameters instead.
+- A map literal `{"k": v, ...}` builds a `{str: K}` map. All keys must be `str` and all values must have the same type. An empty map needs a type from context (`let m: {str: int} = {}`, a parameter, a return type, or a `json` context).
+- In a `json` context (an annotated `let`, `return`, argument, or `json_write`), a list or map literal is a `json` value, so its elements may have mixed types: `let j: json = {"n": 1, "s": "x"}` and `let arr: json = [1, "two", true]`.
 
 ### Literals
 
-- Integers: `0`, `42`, `1000000` (no underscores, no hex in v0.1)
+- Integers: `0`, `42`, `1000000` (no underscores, no hex)
 - Floats: `1.5`, `0.25`, `1.5e-3` (must have a decimal point)
 - Booleans: `true`, `false`
 - Strings: `"double quoted"` or `'single quoted'`. Escapes: `\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0`.
-- Lists: `[1, 2, 3]`, `["a", "b"]`, `[[1, 2], [3]]`. An empty list needs a type from context (`let xs: [int] = []`, a function parameter, or a return type).
+- Lists: `[1, 2, 3]`, `["a", "b"]`, `[[1, 2], [3]]`. An empty list needs a type from context.
+- Maps: `{"a": 1, "b": 2}`, `{"xs": [1, 2]}`. An empty map needs a type from context.
+- There is no `null` literal in Mach. `null` exists only inside `json` values.
 
 ### Operators
 
@@ -207,7 +251,8 @@ From lowest to highest precedence:
 | `or` | `bool`, `bool` → `bool` | Short-circuit. The right side runs only when needed. |
 | `and` | `bool`, `bool` → `bool` | Short-circuit. |
 | `not` | `bool` → `bool` | `not a == b` means `not (a == b)`. |
-| `==` `!=` | same type on both sides | Numbers compare across `int`/`float`. Strings compare by bytes. Lists cannot be compared. |
+| `==` `!=` | same type on both sides | Numbers compare across `int`/`float`. Strings compare by bytes. Lists and maps cannot be compared. |
+| `in` | `str` in `{str: T}` or `str` in `json` → `bool` | Key membership. At the same level as `==`. |
 | `<` `<=` `>` `>=` | numbers, or `str` with `str` → `bool` | String order is byte order. |
 | `+` `-` | `int`+`int`→`int`, mixed numbers→`float` | `+` with a `str` on either side joins strings (see below). `-` is numbers only. |
 | `*` `/` `%` | numbers; `%` is `int` only | `int / int` is an `int` rounded toward zero. Use a float (`7 / 2.0`) for a fractional result. |
@@ -222,7 +267,8 @@ Details worth knowing:
 - **Float division by zero** follows C: it gives `inf` or `nan`, no error.
 - `%` works on `int` only, and takes the sign of the left side (`-7 % 3 == -1`).
 - Comparisons do not chain; write `a < b and b < c`.
-- Conditions in `if` and `while` must be `bool`. There is no truthiness.
+- Conditions in `if`, `while` and `not` must be `bool`. There is no truthiness.
+- `json` values take part in no operator except `in` (right side), `[]` and `len`. Assign to a typed variable first.
 
 ### Strings
 
@@ -239,6 +285,7 @@ print(s < "help")    # true
 - Negative indexes and out-of-range indexes are runtime errors.
 - Strings are immutable values. `a = a + b` is the way to build one, and it is fast: when Mach knows the left string has no other owner, it appends in place.
 - Characters are bytes. Indexing a non-ASCII string gives one byte, not one Unicode code point.
+- `split(s, sep)` returns `[str]`. `join(list, sep)` joins a `[str]` with `sep`. Both are in the builtins table below.
 
 ### Lists
 
@@ -246,17 +293,118 @@ print(s < "help")    # true
 let xs = [10, 20, 30]
 print(len(xs), xs[0], xs[2])   # 3 10 30
 
+push(xs, 40)                   # xs is now [10, 20, 30, 40]
+xs[1] = 99                     # xs is now [10, 99, 30, 40]
+print(len(xs), xs[1], xs[3])   # 4 99 40
+
 let total = 0
 for x in xs {
     total = total + x
 }
-print(total)                   # 60
+print(total)                   # 179
 ```
 
-- `xs[i]` reads element `i`; out-of-range is a runtime error. Negative indexes are errors too.
-- Lists can hold `int`, `float`, `bool`, `str` or other lists. `[1, 2.5]` is a `[float]`.
-- Lists cannot be printed in v0.1 (`print([1, 2])` is a compile error). Print elements or summaries instead.
-- Lists have fixed length in v0.1: there is no `push`, and `xs[i] = v` is not supported yet.
+- `xs[i]` reads element `i`; `xs[i] = v` writes it. `i` must be an `int`, and `v` must have the element type. Out-of-range and negative indexes are runtime errors (for reads and writes).
+- `push(xs, v)` adds `v` to the end. It returns nothing (a `push` call cannot be used as a value or printed). `v` must have the element type.
+- Lists can hold `int`, `float`, `bool`, `str`, other lists, maps or `json`. `[1, 2.5]` is a `[float]`.
+- **Lists are reference values.** `let alias = xs` makes a second name for the same list: `push(alias, 5)` or `alias[0] = 1` changes `xs` too. The same holds for a list passed to a function, and for nested lists: `let row = grid[0]; row[0] = 9` changes `grid[0][0]`.
+- Lists cannot be printed with `print` (`print([1, 2])` is a compile error). Print elements or a summary instead.
+- There is no `pop` or remove in v0.2.
+
+### Maps
+
+```mach
+let counts: {str: int} = {}
+for w in split("a b a c a b", " ") {
+    if w in counts {
+        counts[w] = counts[w] + 1
+    } else {
+        counts[w] = 1
+    }
+}
+print(len(counts), counts["a"], counts["b"], counts["c"])  # 3 3 2 1
+print("a" in counts, "z" in counts)                        # true false
+
+let keys_ = keys(counts)      # [str], one key per entry
+let vals = values(counts)     # [int], one value per entry
+print(len(keys_), len(vals))  # 3 3
+
+let total = 0
+for k in keys(counts) {
+    total = total + counts[k]
+}
+print(total)                  # 6
+```
+
+- Type: `{str: T}`. Keys are `str`, values are all `T`. A literal `{"a": 1, "b": 2}` infers `{str: int}`.
+- `m[k]` reads, `m[k] = v` writes (adds the key if it is new). Reading a key that is not there is a runtime error: `runtime error: key not found: z (line 2)`. Test with `k in m` first, or write the key.
+- `k in m` tests key membership and never errors.
+- `len(m)` is the number of entries.
+- `keys(m)` returns a new `[str]` list of keys; `values(m)` returns a new `[T]` list of values. The order of both lists matches each other, but it is the hash table order, not insertion order and not sorted; do not depend on it.
+- There is no direct `for k in m`; the compiler says: for a map use `for k in keys(m)` or `for v in values(m)`.
+- **Maps are reference values**, like lists: `let alias = m; alias["x"] = 1` changes `m`, and a map passed to a function can be changed by that function.
+- No `remove`/`delete` in v0.2.
+- One index level at a time: `j["a"]["b"] = 1` is a compile error (nested index assignment is not supported). Do `let inner = j["a"]; inner["b"] = 1`. Reading `j["a"]["b"]` is fine.
+- Maps cannot be printed with `print` (`print(m)` is a compile error; the message suggests `json_write`). They cannot be compared with `==`.
+
+### JSON
+
+`json_parse(text)` turns JSON text into a `json` value; `json_write(value)` turns a JSON-compatible Mach value into compact JSON text.
+
+```mach
+let cfg = json_parse("{\"name\": \"mach\", \"tags\": [\"fast\", \"small\"], \"nothing\": null}")
+
+let name: str = cfg["name"]          # mach
+let tags = cfg["tags"]               # json array
+print(len(tags), tags[0])            # 2 "fast"   (print shows null and strings as JSON)
+print(cfg["nothing"])                # null
+
+cfg["version"] = 2                   # add a field
+tags[1] = "tiny"                     # json array index assignment
+print(json_write(cfg["name"]))       # "mach"
+let text = json_write(cfg)           # compact JSON text
+let again = json_parse(text)         # a fresh, independent copy
+```
+
+What a `json` value supports:
+
+| Operation | Notes |
+| --- | --- |
+| `j["key"]` | Object field. Runtime error if `j` is not an object, or if the key is missing. |
+| `j[i]` | Array element; `i` is an `int`. Runtime error if `j` is not an array or `i` is out of range/negative. |
+| `j["key"] = v`, `j[i] = v` | Set a field or element. `v` is any JSON-compatible value and is converted to `json` (copied). |
+| `j[k]` where `k` is `str` | On an array this is a runtime error (`expected a json object, found array`). `j[int]` on an object is a compile error. |
+| `"key" in j` | `true` if `j` is an object with that key. `false` for a non-object `j` (no error). |
+| `len(j)` | Bytes of a string, elements of an array, or fields of an object. Runtime error for a number, bool or null. |
+| `keys(j)` | `[str]` of object keys. Runtime error on a non-object. |
+| `values(j)` | `json` array of the object values. Runtime error on a non-object. |
+| `for x in j` | Walks an array; `x` is a `json` element. Runtime error on a non-array. |
+| `print(j)` | Prints the JSON text of the value. |
+| `json_write(j)` | Returns the JSON text as a `str`. |
+| `let n: int = j`, `let s: str = j`, `let xs: [int] = j`, `let m: {str: str} = j` | Converts to a concrete type; runtime error if the shape does not match (`expected a json integer, found string`). |
+
+Rules and limits:
+
+- Parsed values are copied when converted to a concrete type, and when written to a `json` slot (`cfg["config"] = cfg["tags"]` stores a copy, not an alias). `let same = cfg` is the same value (aliasing works on `json` variables), and `let arr = cfg["tags"]; arr[0] = "x"` changes `cfg["tags"][0]`.
+- Parsed JSON is strict: no comments, no trailing commas, no single quotes, no leading `+`, no unquoted keys. Strings accept `\" \\ \/ \b \f \n \r \t \uXXXX` including surrogate pairs. Numbers outside the `int` range become floats. Duplicate object keys: the last one wins. Nesting deeper than 256 levels is a runtime error.
+- `json_write` output is compact (no spaces, no newlines). Object key order follows the hash table, not insertion order. Floats print with up to 15 significant digits; `inf` and `nan` are runtime errors. `json_write` accepts any JSON-compatible value, not only `json`: `json_write(42)`, `json_write([1, "two", true])`, `json_write({"a": 1})` all work (a list or map given directly to `json_write` is treated as `json`, so its elements may be mixed).
+- There is no `null` literal. A missing field is a runtime error, not `null`; a field that is `null` converts to nothing concrete, so only read it as `json`.
+
+### Shell commands: `run_cmd`
+
+```mach
+let r = run_cmd("printf 'hello'")
+let code: int = r["code"]      # 0
+let out: str = r["out"]        # hello
+print(code, len(out))          # 0 5
+```
+
+- `run_cmd(cmd: str) -> {str: json}` runs `cmd` with the system shell (`/bin/sh -c` on POSIX, `cmd /C` on Windows).
+- The result map has exactly two keys: `"code"` (an `int`: the exit code; on POSIX a command killed by a signal gives 128 + signal number) and `"out"` (a `str`: everything the command wrote to standard output, as-is, including trailing newlines). An empty output is `""`.
+- Standard error is **not** captured; it goes to the program's own stderr. Only stdout is in `"out"`.
+- If the shell itself cannot be started, the program stops with a runtime error.
+- The result is a JSON map, so read the fields as typed values first (`let code: int = r["code"]`). `json_write(r)` gives `{"code":0,"out":"hello"}`.
+- There is no timeout, no working-directory argument and no way to pass stdin. Use shell syntax inside `cmd` for those (`cd dir && ...`, `... < file`).
 
 ### Control flow
 
@@ -272,6 +420,8 @@ if n < 0 {
 let i = 0
 while i < 10 {
     i = i + 1
+    if i % 2 == 0 { continue }
+    if i > 7 { break }
 }
 
 for word in ["a", "b"] {
@@ -280,8 +430,9 @@ for word in ["a", "b"] {
 ```
 
 - `if` / `elif` / `else`, `while`, and `for name in list`.
-- `for` works on lists only (not on strings).
-- There is no `break` or `continue` in v0.1. Use a flag or restructure the loop.
+- `for` works on lists and on `json` arrays. It does not work on strings or maps.
+- `break` leaves the innermost enclosing `while` or `for`; `continue` starts its next round. Both are compile errors outside a loop. They work inside nested loops and inside `if` blocks in a loop; for a `for` loop over a list, `break`/`continue` release the loop's own references correctly.
+- In v0.2 there is still no `for i in 0..n` range syntax.
 
 ### Functions
 
@@ -301,50 +452,65 @@ fn total(xs: [int]) -> int {
     }
     return sum
 }
+
+fn bump(m: {str: int}) {
+    m["n"] = m["n"] + 1      # changes the caller's map
+}
 ```
 
 - Parameter types and the return type are required (the return type may be omitted for a void function).
 - Functions may be defined in any order and may call themselves or each other.
 - A non-void function must return a value on every path; the checker verifies this.
 - `return` with no value is allowed only in a void function.
-- Arguments are passed by value. Strings and lists are reference counted internally, so passing them is cheap; there are no globals or closures in v0.1.
+- `int`, `float`, `bool` and `str` are passed by value. Lists, maps and `json` values are reference-counted handles, so passing them is cheap and changes made through the handle are visible to the caller. Strings stay immutable: `s + "!"` inside a function does not change the caller's string.
+- There are no globals or closures in v0.2.
 
 ### Builtins (the whole std)
 
 | Builtin | Signature | Notes |
 | --- | --- | --- |
-| `print` | `print(values...)` | Prints each value separated by one space, then a newline. Works for `int`, `float`, `bool`, `str`. `print()` prints a blank line. Lists are rejected at compile time. |
-| `len` | `len(x: str) -> int` or `len(x: [T]) -> int` | Number of bytes in a string, or elements in a list. |
+| `print` | `print(values...)` | Prints each value separated by one space, then a newline. Works for `int`, `float`, `bool`, `str` and `json` (as JSON text). `print()` prints a blank line. Lists and maps are rejected at compile time. |
+| `len` | `len(x) -> int` | Bytes in a `str`, elements in a list or `json` array, fields in a map or `json` object. |
 | `read_file` | `read_file(path: str) -> str` | Reads the whole file as bytes. Runtime error if it cannot be opened. |
 | `write_file` | `write_file(path: str, content: str) -> int` | Writes the whole string to the file (overwrites). Returns the number of bytes written. Runtime error on failure. |
 | `args` | `args() -> [str]` | The program arguments after the script/binary name. For `mach run prog.mach a b`, `args()` is `["a", "b"]`. |
+| `push` | `push(list: [T], value: T)` | Appends `value` to the list. No return value. |
+| `split` | `split(text: str, sep: str) -> [str]` | Splits `text` on every occurrence of the non-empty `sep`. `split("", ",")` is `[""]`; a leading, trailing or doubled separator gives an empty string element. Empty `sep` is a runtime error. No regex, no max-split argument. |
+| `join` | `join(parts: [str], sep: str) -> str` | Joins a `[str]` with `sep`. `join([], ",")` is `""`. |
+| `keys` | `keys(map: {str: T}) -> [str]`, `keys(j: json) -> [str]` | New list of keys. Order is hash-table order. On `json`, a non-object is a runtime error. |
+| `values` | `values(map: {str: T}) -> [T]`, `values(j: json) -> json` | New list of values, in the same order as `keys`. On `json`, gives a JSON array; a non-object is a runtime error. |
+| `json_parse` | `json_parse(text: str) -> json` | Parses strict JSON. Runtime error on bad syntax or nesting over 256. |
+| `json_write` | `json_write(value) -> str` | Compact JSON text of any JSON-compatible value (or a `json` value). |
+| `run_cmd` | `run_cmd(cmd: str) -> {str: json}` | Runs `cmd` with the shell. Result keys: `"code"` (`int`) and `"out"` (`str`, stdout). stderr is inherited. |
 
-That is all of them. Builtin names cannot be redefined.
+That is all of them: 13 builtins. Builtin names cannot be redefined. There is no `env`, no number parser, no `sort`, no `pop`, no `remove`, no regex, no network builtin.
 
 ### Memory model
 
 No tracing garbage collector, no manual `free`.
 
-- Strings and lists are heap objects with a reference count. They are freed as soon as the last reference goes away.
-- Loading a string/list variable adds a reference; assignment and block exit drop the old reference.
+- Strings, lists, maps and `json` values are heap objects with a reference count. They are freed as soon as the last reference goes away, including on `break`/`continue`, on `return`, and on block exit.
+- Loading a variable adds a reference; assignment and block exit drop the old reference. `let alias = xs` adds a second reference to the same list, map or `json` value; the object lives until both names are gone.
 - String concatenation reuses the left buffer in place when its reference count is 1, which is why building a string in a loop is fast. Aliased strings are copied instead, so `let b = a; a = a + "!"` leaves `b` unchanged.
+- A map owns its keys and its values. `m[k] = v` releases the old value and retains the new one. Growing the hash table rehashes entries without copying keys or values. `keys(m)` and `values(m)` build fresh lists that own fresh references.
+- A `json` value is a tree that owns its children; a `json` array or object element that is fetched stays owned by the tree and is returned as a new reference to the same node, so `let arr = cfg["tags"]; arr[0] = "x"` changes the parent. Conversion between `json` and concrete types copies.
+- A value cannot contain itself in v0.2: list, map and `json` types are finite and acyclic, and conversion into a `json` slot copies, so reference cycles cannot form and simple reference counting reclaims everything. (If a future round adds `json` slots that alias, this needs a cycle collector or a rule against cycles.)
 - String literals live for the whole program.
-- In v0.1 there is no way to mutate a list after creation, so reference cycles cannot form and simple reference counting reclaims everything.
+- `run_cmd` captures the child's output in a temporary buffer and copies it into a fresh Mach string.
 
 ---
 
-## Not in v0.1
+## Not in v0.2
 
-Kept out on purpose so the first round stays small and works:
+Kept out on purpose so the round stays small:
 
-- No `dict`/hash maps, sets, tuples, or structs.
-- No `break`/`continue`, no `for i in 0..n` range syntax.
-- No list mutation (`push`, `pop`, `xs[i] = v`), no `split`/`join`/`find`, no string-to-number builtin.
+- No `remove`/`delete`/`pop` on maps or lists, no `sort`, no `find`/`replace` on strings, no regex, no number parsing from text.
+- No direct `for k in map`; use `keys(m)` or `values(m)`. No `for i in 0..n`.
+- No `null` literal in Mach, no `json` arithmetic or comparison operators, no nested index assignment (`a["b"]["c"] = v`).
+- No `env`, `exit`, `clock`/time, random, or directory listing / rename / delete builtins. `run_cmd` can call the shell for those.
 - No closures, globals, modules, or imports.
-- No file rename/delete/list-directory builtin, no sockets.
-- No Windows CI job: the code has Windows path support, but GitHub's Windows runners do not ship `clang`/`gcc`, and the compiler driver only knows those two.
-
-The obvious next round, in rough order of usefulness: `break`/`continue`, list `push` and index assignment, `split`/`join`, a number parser, and `list_dir`/`rename`/`remove` for file scripts.
+- No sockets or HTTP client.
+- No Windows CI job: the code has Windows path and process support, but GitHub's Windows runners do not ship `clang`/`gcc`, and the compiler driver only knows those two. The tests that run shell commands are skipped on Windows.
 
 ---
 
@@ -363,8 +529,11 @@ source .mach
 native binary  (temp binary for `run`, kept file for `build`)
 ```
 
-- `src/runtime.c` is `include_str!`-ed into the compiler and written into every generated C file. It holds the reference-counted string and list code, printing, file I/O and argument handling.
-- Generated C uses plain native types (`int64_t`, `double`, `bool`, `TkStr*`, `TkList*`) because the checker already knows every type. There is no boxed value representation, so arithmetic loops compile to the same instructions a C programmer would get.
+- `src/runtime.c` is `include_str!`-ed into the compiler and written into every generated C file. It holds the reference-counted string, list, map and JSON code, printing, file I/O, argument handling and `run_cmd`.
+- Generated C uses plain native types (`int64_t`, `double`, `bool`, `TkStr*`, `TkList*`, `TkMap*`, `TkJson*`) because the checker already knows every type. There is no boxed value representation, so arithmetic loops compile to the same instructions a C programmer would get.
+- `TkMap` is a small open-addressing hash table (FNV-1a hash, grows at 70% load, keys and values reference counted).
+- A `json` value is `TkJson`, a tagged tree node: null, bool, int, float (number), string, array or object. Array and object nodes reuse the `TkMap`/list storage. `json_parse` is a small hand-written recursive-descent parser; `json_write` is a small recursive writer with string escaping.
+- `json` ↔ concrete conversion is driven by generated `TkTypeDesc` descriptors (one static struct per distinct type used in a conversion), so the runtime walks the value and the C compiler optimizes the descriptor access away.
 - `mach run` compiles into a fresh temp directory and removes it after the program exits. `mach build` removes only its temp C file.
 
 Project layout:
@@ -386,17 +555,18 @@ bench/         benchmark scripts (Mach and Python versions) and bench.py
 cargo test --release
 ```
 
-The suite has 17 end-to-end tests that run the real `mach` binary:
+The suite has 25 end-to-end tests that run the real `mach` binary:
 
-- 8 language cases in `tests/cases/` (arithmetic, strings, lists, control flow, functions, scope, empty program, comments only) compared against expected output
+- 8 language cases in `tests/cases/` (arithmetic, strings, lists, control flow, functions, scope, empty program, comments only) compared against expected output; unchanged from v0.1
 - builtins and `args`, including file write/read round trips and arguments with spaces and UTF-8
 - string aliasing and a stress program that builds thousands of strings, lists and nested lists inside functions and loops
-- 51 compile-error cases (type errors, syntax errors, lexer errors, bad arity, missing returns, misuse of builtins)
-- runtime errors (division by zero, modulo by zero, list and string bounds, missing files, bad write paths) with exit code 1 and line numbers
+- 93 compile-error cases: the 51 v0.1 cases plus 42 v0.2 cases (bad map keys and value types, list/map/json index types, `break`/`continue` outside a loop, wrong arity and argument types for the new builtins, `for` on a map, `print` on a map, `in` misuse, json operators, nested index assignment)
+- runtime errors (division by zero, modulo by zero, list and string bounds, missing files, bad write paths) plus 19 v0.2 cases (missing map/json key, bad json syntax, json type mismatches, json index bounds, `len` on a scalar json, empty `split` separator, list index assignment bounds) with exit code 1 and line numbers
+- v0.2 behavior tests: `v02_lists_strings_control`, `v02_maps`, `v02_json`, `v02_run_cmd` (skipped on Windows)
 - CLI behavior (`version`, `help`, usage errors, `build` default and `-o` output names, compile error exit codes)
-- every example in `examples/` with its expected output
+- every example in `examples/` with its expected output, including `tour.mach` and `agent_run.mach` (the job runner is run on a temp copy of `job.json`: success, a second run that increments `attempts`, a failing command, and the usage message)
 
-During development the stress program was also compiled with `-fsanitize=address,undefined` and run with leak detection on: no memory errors and no leaks. The generated C also compiles with no warnings under gcc `-Wall -Wextra`.
+During development the v0.2 feature stress program was also compiled with `-fsanitize=address,undefined` and run with leak detection on: no memory errors and no leaks. The generated C for the new examples compiles with no warnings under gcc `-Wall -Wextra`.
 
 CI runs `cargo build --release`, `cargo test --release`, one example, and a one-run benchmark smoke test on Ubuntu and macOS (`.github/workflows/ci.yml`).
 
