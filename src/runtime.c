@@ -1,4 +1,4 @@
-/* Tock v0.1 runtime. This file is embedded into every program Tock generates.
+/* Mach v0.1 runtime. This file is embedded into every program Mach generates.
  *
  * Memory model: strings and lists are reference counted and freed when the
  * last reference goes away. There is no tracing garbage collector.

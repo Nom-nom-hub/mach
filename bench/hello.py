@@ -1,1 +1,1 @@
-print("Hello from Tock!")
+print("Hello from Mach!")

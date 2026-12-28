@@ -26,7 +26,7 @@ jobs:
         run: cargo test --release
 
       - name: Run an example
-        run: ./target/release/tock run examples/word_count.tk examples/data/words.txt
+        run: ./target/release/mach run examples/word_count.mach examples/data/words.txt
 
       - name: Benchmark smoke test (Linux)
         if: matrix.os == 'ubuntu-latest'

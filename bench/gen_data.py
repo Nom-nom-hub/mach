@@ -7,7 +7,7 @@ so the repository does not have to store it.
 import pathlib
 import random
 
-WORDS = ["tock", "native", "speed", "script", "compile", "fast", "small", "code", "run", "build"]
+WORDS = ["mach", "native", "speed", "script", "compile", "fast", "small", "code", "run", "build"]
 LINES = 20000
 WORDS_PER_LINE = 8
 

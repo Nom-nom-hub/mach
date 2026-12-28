@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Static types in Tock v0.1.
+/// Static types in Mach v0.1.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
     Int,

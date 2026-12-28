@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Tock vs Python 3 benchmark.
+"""Mach vs Python 3 benchmark.
 
-This script builds the Tock programs in bench/ to native binaries with
-`tock build`, then runs each task with the same algorithm in Tock and in
+This script builds the Mach programs in bench/ to native binaries with
+`mach build`, then runs each task with the same algorithm in Mach and in
 Python 3. For every task it reports the best wall-clock time over several
 runs (best of N is less noisy on shared machines), plus the speedup.
 
@@ -11,7 +11,7 @@ Usage:
     python3 bench/bench.py --runs 7
 
 Requirements:
-    - a release build of tock at target/release/tock (the script builds it
+    - a release build of mach at target/release/mach (the script builds it
       with `cargo build --release` if it is missing)
     - python3 and a C compiler (clang or gcc)
 """
@@ -27,7 +27,7 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BENCH = ROOT / "bench"
 WORK = BENCH / ".work"
-TOCK = ROOT / "target" / "release" / "tock"
+MACH = ROOT / "target" / "release" / "mach"
 EXE = ".exe" if os.name == "nt" else ""
 
 
@@ -39,18 +39,18 @@ def run(cmd, cwd=None):
     return proc.stdout
 
 
-def ensure_tock():
-    if not TOCK.exists():
-        print("building tock (cargo build --release)...")
+def ensure_mach():
+    if not MACH.exists():
+        print("building mach (cargo build --release)...")
         run(["cargo", "build", "--release"], cwd=ROOT)
-    if not TOCK.exists():
-        sys.exit(f"tock binary not found at {TOCK}")
+    if not MACH.exists():
+        sys.exit(f"mach binary not found at {MACH}")
 
 
-def build_tock(name):
-    src = BENCH / f"{name}.tk"
+def build_mach(name):
+    src = BENCH / f"{name}.mach"
     out = WORK / f"{name}{EXE}"
-    run([str(TOCK), "build", str(src), "-o", str(out)])
+    run([str(MACH), "build", str(src), "-o", str(out)])
     return out
 
 
@@ -75,7 +75,7 @@ def main():
     ap.add_argument("--runs", type=int, default=5, help="runs per task (best time is reported)")
     args = ap.parse_args()
 
-    ensure_tock()
+    ensure_mach()
     WORK.mkdir(parents=True, exist_ok=True)
 
     data = WORK / "data.txt"
@@ -90,37 +90,37 @@ def main():
     print(f"platform: {platform.system()} {platform.machine()}, python {platform.python_version()}")
     print(f"runs per task: {args.runs} (best time shown)\n")
 
-    header = f"{'task':<32} {'tock (ms)':>12} {'python (ms)':>13} {'speedup':>9}"
+    header = f"{'task':<32} {'mach (ms)':>12} {'python (ms)':>13} {'speedup':>9}"
     print(header)
     print("-" * len(header))
     rows = []
     for label, name, extra in tasks:
-        exe = build_tock(name)
-        tock_cmd = [str(exe)] + extra
+        exe = build_mach(name)
+        mach_cmd = [str(exe)] + extra
         py_cmd = [sys.executable, str(BENCH / f"{name}.py")] + extra
 
-        tock_out = run(tock_cmd).strip()
+        mach_out = run(mach_cmd).strip()
         py_out = run(py_cmd).strip()
-        if tock_out != py_out:
-            sys.exit(f"output mismatch in {name}: tock={tock_out!r} python={py_out!r}")
+        if mach_out != py_out:
+            sys.exit(f"output mismatch in {name}: mach={mach_out!r} python={py_out!r}")
 
-        t_tock = best_time(tock_cmd, args.runs)
+        t_mach = best_time(mach_cmd, args.runs)
         t_py = best_time(py_cmd, args.runs)
-        rows.append((label, t_tock, t_py))
-        print(f"{label:<32} {fmt_ms(t_tock):>12} {fmt_ms(t_py):>13} {t_py / t_tock:>8.1f}x")
+        rows.append((label, t_mach, t_py))
+        print(f"{label:<32} {fmt_ms(t_mach):>12} {fmt_ms(t_py):>13} {t_py / t_mach:>8.1f}x")
 
-    # Startup: a built Tock binary vs `python3 -c pass` and the hello script.
+    # Startup: a built Mach binary vs `python3 -c pass` and the hello script.
     startup_runs = max(args.runs, 10)
-    hello_exe = build_tock("hello")
-    t_tock_hello = best_time([str(hello_exe)], startup_runs)
+    hello_exe = build_mach("hello")
+    t_mach_hello = best_time([str(hello_exe)], startup_runs)
     t_py_hello = best_time([sys.executable, str(BENCH / "hello.py")], startup_runs)
     print()
-    print(f"{'startup: hello world':<32} {fmt_ms(t_tock_hello):>12} {fmt_ms(t_py_hello):>13} {t_py_hello / t_tock_hello:>8.1f}x")
+    print(f"{'startup: hello world':<32} {fmt_ms(t_mach_hello):>12} {fmt_ms(t_py_hello):>13} {t_py_hello / t_mach_hello:>8.1f}x")
 
-    # End-to-end `tock run` includes the C compile step.
-    t_run = best_time([str(TOCK), "run", str(BENCH / "hello.tk")], max(3, args.runs // 2))
-    print(f"\n`tock run hello.tk` (compile + run): {fmt_ms(t_run)} ms")
-    print("(`tock build` once, then the binary runs in about a millisecond.)")
+    # End-to-end `mach run` includes the C compile step.
+    t_run = best_time([str(MACH), "run", str(BENCH / "hello.mach")], max(3, args.runs // 2))
+    print(f"\n`mach run hello.mach` (compile + run): {fmt_ms(t_run)} ms")
+    print("(`mach build` once, then the binary runs in about a millisecond.)")
 
 
 if __name__ == "__main__":

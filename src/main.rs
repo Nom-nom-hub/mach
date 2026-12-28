@@ -28,14 +28,14 @@ fn main() -> ExitCode {
     match args[0].as_str() {
         "run" => {
             if args.len() < 2 {
-                eprintln!("usage: tock run <file.tk> [args...]");
+                eprintln!("usage: mach run <file.mach> [args...]");
                 return ExitCode::from(2);
             }
             cmd_run(&args[1], &args[2..])
         }
         "build" => cmd_build(&args[1..]),
         "version" | "--version" | "-V" => {
-            println!("tock {}", VERSION);
+            println!("mach {}", VERSION);
             ExitCode::SUCCESS
         }
         "help" | "--help" | "-h" => {
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         other => {
-            eprintln!("tock: unknown command `{}`\n", other);
+            eprintln!("mach: unknown command `{}`\n", other);
             print_help();
             ExitCode::from(2)
         }
@@ -52,22 +52,22 @@ fn main() -> ExitCode {
 
 fn print_help() {
     println!(
-        "Tock {} - a small scripting language that compiles to native code
+        "Mach {} - a small scripting language that compiles to native code
 
 usage:
-  tock run <file.tk> [args...]     compile to a temp binary and run it
-  tock build <file.tk> [-o name]   compile to a native binary
-  tock version                     print the version
-  tock help                        show this help
+  mach run <file.mach> [args...]     compile to a temp binary and run it
+  mach build <file.mach> [-o name]   compile to a native binary
+  mach version                     print the version
+  mach help                        show this help
 
 environment:
-  CC            C compiler to use (default: clang, then gcc)
-  TOCK_CFLAGS   extra flags passed to the C compiler",
+  CC            C compiler to use (default: `clang`, then `gcc`)
+  MACH_CFLAGS   extra flags passed to the C compiler",
         VERSION
     );
 }
 
-/// Compile a Tock source file all the way to C source text.
+/// Compile a Mach source file all the way to C source text.
 fn compile_to_c(path: &str) -> Result<String, String> {
     let src = fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {}", path, e))?;
     let tokens = lexer::lex(&src).map_err(|e| format!("{}:{}", path, e))?;
@@ -89,7 +89,7 @@ impl TempDir {
             .unwrap_or(0);
         for attempt in 0..100u32 {
             let dir = base.join(format!(
-                "tock-{}-{}-{}",
+                "mach-{}-{}-{}",
                 std::process::id(),
                 nanos,
                 attempt
@@ -140,7 +140,7 @@ fn find_cc() -> Result<(String, Vec<String>), String> {
 
 /// Write `c_src` to a C file in `dir` and compile it to `out`.
 fn compile_c(c_src: &str, dir: &Path, out: &Path) -> Result<(), String> {
-    let c_path = dir.join("tock_prog.c");
+    let c_path = dir.join("mach_prog.c");
     fs::write(&c_path, c_src)
         .map_err(|e| format!("cannot write `{}`: {}", c_path.display(), e))?;
     let (cc, base_args) = find_cc()?;
@@ -152,7 +152,7 @@ fn compile_c(c_src: &str, dir: &Path, out: &Path) -> Result<(), String> {
         .arg("-o")
         .arg(out)
         .arg(&c_path);
-    if let Ok(extra) = env::var("TOCK_CFLAGS") {
+    if let Ok(extra) = env::var("MACH_CFLAGS") {
         for f in extra.split_whitespace() {
             cmd.arg(f);
         }
@@ -171,20 +171,20 @@ fn cmd_run(file: &str, prog_args: &[String]) -> ExitCode {
     let c_src = match compile_to_c(file) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("tock: {}", e);
+            eprintln!("mach: {}", e);
             return ExitCode::from(1);
         }
     };
     let dir = match TempDir::new() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("tock: {}", e);
+            eprintln!("mach: {}", e);
             return ExitCode::from(1);
         }
     };
-    let bin = dir.path.join(format!("tock_prog{}", EXE_SUFFIX));
+    let bin = dir.path.join(format!("mach_prog{}", EXE_SUFFIX));
     if let Err(e) = compile_c(&c_src, &dir.path, &bin) {
-        eprintln!("tock: {}", e);
+        eprintln!("mach: {}", e);
         return ExitCode::from(1);
     }
     match Command::new(&bin).args(prog_args).status() {
@@ -193,7 +193,7 @@ fn cmd_run(file: &str, prog_args: &[String]) -> ExitCode {
             ExitCode::from((code & 0xff) as u8)
         }
         Err(e) => {
-            eprintln!("tock: cannot run built program: {}", e);
+            eprintln!("mach: cannot run built program: {}", e);
             ExitCode::from(1)
         }
     }
@@ -207,33 +207,33 @@ fn cmd_build(args: &[String]) -> ExitCode {
         let a = &args[i];
         if a == "-o" {
             if i + 1 >= args.len() {
-                eprintln!("tock: `-o` needs an output name");
+                eprintln!("mach: `-o` needs an output name");
                 return ExitCode::from(2);
             }
             out = Some(args[i + 1].clone());
             i += 2;
         } else if a.starts_with('-') && a.len() > 1 {
-            eprintln!("tock: unknown option `{}`", a);
+            eprintln!("mach: unknown option `{}`", a);
             return ExitCode::from(2);
         } else if file.is_none() {
             file = Some(a.clone());
             i += 1;
         } else {
-            eprintln!("tock: unexpected argument `{}`", a);
+            eprintln!("mach: unexpected argument `{}`", a);
             return ExitCode::from(2);
         }
     }
     let file = match file {
         Some(f) => f,
         None => {
-            eprintln!("usage: tock build <file.tk> [-o name]");
+            eprintln!("usage: mach build <file.mach> [-o name]");
             return ExitCode::from(2);
         }
     };
     let c_src = match compile_to_c(&file) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("tock: {}", e);
+            eprintln!("mach: {}", e);
             return ExitCode::from(1);
         }
     };
@@ -243,19 +243,19 @@ fn cmd_build(args: &[String]) -> ExitCode {
             let stem = Path::new(&file)
                 .file_stem()
                 .and_then(|s| s.to_str())
-                .unwrap_or("tock_prog");
+                .unwrap_or("mach_prog");
             PathBuf::from(format!("{}{}", stem, EXE_SUFFIX))
         }
     };
     let dir = match TempDir::new() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("tock: {}", e);
+            eprintln!("mach: {}", e);
             return ExitCode::from(1);
         }
     };
     if let Err(e) = compile_c(&c_src, &dir.path, &out_path) {
-        eprintln!("tock: {}", e);
+        eprintln!("mach: {}", e);
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS

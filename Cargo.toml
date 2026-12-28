@@ -1,13 +1,13 @@
 [package]
-name = "tock"
+name = "mach"
 version = "0.1.0"
 edition = "2021"
-description = "Tock: a small scripting language that compiles to native code"
+description = "Mach: a small scripting language that compiles to native code"
 authors = ["Teck"]
 license = "MIT"
 
 [[bin]]
-name = "tock"
+name = "mach"
 path = "src/main.rs"
 
 [profile.release]
