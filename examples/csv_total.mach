@@ -1,6 +1,6 @@
 # Sum one numeric column of a CSV file. The first row is a header.
 #
-#   tock run examples/csv_total.tk examples/data/sales.csv 2
+#   mach run examples/csv_total.mach examples/data/sales.csv 2
 #
 # Columns are numbered from 0. The file has no quoted fields in this example.
 

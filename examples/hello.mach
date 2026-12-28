@@ -1,0 +1,2 @@
+# The smallest Mach program.
+print("Hello from Mach!")

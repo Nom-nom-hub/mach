@@ -1,6 +1,6 @@
 # Count lines, words and bytes in a file, like `wc`.
 #
-#   tock run examples/word_count.tk examples/data/words.txt
+#   mach run examples/word_count.mach examples/data/words.txt
 
 fn is_space(c: str) -> bool {
     return c == " " or c == "\n" or c == "\t" or c == "\r"

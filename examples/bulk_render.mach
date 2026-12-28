@@ -1,10 +1,10 @@
 # Tiny template engine: for every file named on the command line, replace
-# "{{NAME}}" with "Tock" and write the result next to it as "<file>.out".
+# "{{NAME}}" with "Mach" and write the result next to it as "<file>.out".
 #
-#   tock run examples/bulk_render.tk examples/data/template.txt
+#   mach run examples/bulk_render.mach examples/data/template.txt
 #
-# Tock v0.1 has no directory listing or delete builtin, so this is the "batch
-# process many files" example. `tock build` makes a real binary you can call
+# Mach v0.1 has no directory listing or delete builtin, so this is the "batch
+# process many files" example. `mach build` makes a real binary you can call
 # from a shell loop too.
 
 fn starts_with_at(text: str, i: int, pat: str) -> bool {
@@ -46,7 +46,7 @@ if len(a) == 0 {
     let rendered = 0
     for path in a {
         let text = read_file(path)
-        let out = replace(text, "{{NAME}}", "Tock")
+        let out = replace(text, "{{NAME}}", "Mach")
         let written = write_file(path + ".out", out)
         print("wrote", path + ".out", written, "bytes")
         rendered = rendered + 1

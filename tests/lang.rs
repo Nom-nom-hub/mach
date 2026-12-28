@@ -1,4 +1,4 @@
-//! End-to-end tests: compile and run Tock programs with the real `tock` binary.
+//! End-to-end tests: compile and run Mach programs with the real `mach` binary.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
-fn tock() -> &'static str {
-    env!("CARGO_BIN_EXE_tock")
+fn mach() -> &'static str {
+    env!("CARGO_BIN_EXE_mach")
 }
 
 fn repo() -> PathBuf {
@@ -26,7 +26,7 @@ fn exe_suffix() -> &'static str {
 fn temp_dir(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!(
-        "tock-it-{}-{}-{}",
+        "mach-it-{}-{}-{}",
         std::process::id(),
         tag,
         n
@@ -42,16 +42,16 @@ fn write_prog(dir: &Path, name: &str, src: &str) -> PathBuf {
     p
 }
 
-/// Compile and run `src` with `tock run`, in a fresh temporary directory.
+/// Compile and run `src` with `mach run`, in a fresh temporary directory.
 fn run_src(tag: &str, src: &str, args: &[&str]) -> Output {
     let dir = temp_dir(tag);
-    let path = write_prog(&dir, "prog.tk", src);
-    let out = Command::new(tock())
+    let path = write_prog(&dir, "prog.mach", src);
+    let out = Command::new(mach())
         .arg("run")
         .arg(&path)
         .args(args)
         .output()
-        .expect("failed to start tock");
+        .expect("failed to start mach");
     let _ = fs::remove_dir_all(&dir);
     out
 }
@@ -93,7 +93,7 @@ fn expect_compile_error(src: &str, needle: &str) {
         err
     );
     assert!(
-        err.contains("prog.tk:line "),
+        err.contains("prog.mach:line "),
         "error should name the file and line, got:\n{}",
         err
     );
@@ -121,7 +121,7 @@ fn expect_runtime_error(src: &str, needle: &str) -> Output {
 }
 
 // ---------------------------------------------------------------------------
-// Language cases: tests/cases/NAME.tk must print tests/cases/NAME.out.
+// Language cases: tests/cases/NAME.mach must print tests/cases/NAME.out.
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -131,13 +131,13 @@ fn language_cases() {
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().to_string())
-        .filter(|n| n.ends_with(".tk"))
+        .filter(|n| n.ends_with(".mach"))
         .collect();
     names.sort();
     assert!(names.len() >= 5, "expected several test cases");
     for name in names {
         let src = fs::read_to_string(dir.join(&name)).unwrap();
-        let expected = fs::read_to_string(dir.join(name.replace(".tk", ".out"))).unwrap();
+        let expected = fs::read_to_string(dir.join(name.replace(".mach", ".out"))).unwrap();
         let out = run_src("case", &src, &[]);
         assert_ok(&out, &name);
         assert_eq!(stdout_of(&out), expected, "wrong output for {}", name);
@@ -334,11 +334,11 @@ fn runtime_errors() {
     expect_runtime_error("let s = \"abc\"\nprint(s[3])", "string index out of range (line 2)");
     expect_runtime_error("let s = \"abc\"\nprint(s[-1])", "string index out of range (line 2)");
     expect_runtime_error(
-        "print(read_file(\"/nonexistent-tock-file-xyz\"))",
-        "cannot read file: /nonexistent-tock-file-xyz (line 1)",
+        "print(read_file(\"/nonexistent-mach-file-xyz\"))",
+        "cannot read file: /nonexistent-mach-file-xyz (line 1)",
     );
     expect_runtime_error(
-        "write_file(\"/nonexistent-tock-dir-xyz/out.txt\", \"x\")",
+        "write_file(\"/nonexistent-mach-dir-xyz/out.txt\", \"x\")",
         "cannot write file:",
     );
 
@@ -353,60 +353,60 @@ fn runtime_errors() {
 
 #[test]
 fn cli_version_and_help() {
-    let out = Command::new(tock()).arg("version").output().unwrap();
+    let out = Command::new(mach()).arg("version").output().unwrap();
     assert_ok(&out, "version");
-    assert_eq!(stdout_of(&out), format!("tock {}\n", env!("CARGO_PKG_VERSION")));
+    assert_eq!(stdout_of(&out), format!("mach {}\n", env!("CARGO_PKG_VERSION")));
 
     for flag in ["--version", "-V"] {
-        let out = Command::new(tock()).arg(flag).output().unwrap();
+        let out = Command::new(mach()).arg(flag).output().unwrap();
         assert_ok(&out, flag);
-        assert!(stdout_of(&out).starts_with("tock "));
+        assert!(stdout_of(&out).starts_with("mach "));
     }
 
     for flag in ["help", "--help", "-h"] {
-        let out = Command::new(tock()).arg(flag).output().unwrap();
+        let out = Command::new(mach()).arg(flag).output().unwrap();
         assert_ok(&out, flag);
         let text = stdout_of(&out);
-        assert!(text.contains("tock run <file.tk>"));
-        assert!(text.contains("tock build <file.tk>"));
+        assert!(text.contains("mach run <file.mach>"));
+        assert!(text.contains("mach build <file.mach>"));
     }
 }
 
 #[test]
 fn cli_usage_errors() {
-    let out = Command::new(tock()).output().unwrap();
+    let out = Command::new(mach()).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
 
-    let out = Command::new(tock()).arg("frobnicate").output().unwrap();
+    let out = Command::new(mach()).arg("frobnicate").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr_of(&out).contains("unknown command `frobnicate`"));
 
-    let out = Command::new(tock()).arg("run").output().unwrap();
+    let out = Command::new(mach()).arg("run").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr_of(&out).contains("usage: tock run <file.tk> [args...]"));
+    assert!(stderr_of(&out).contains("usage: mach run <file.mach> [args...]"));
 
-    let out = Command::new(tock()).arg("build").output().unwrap();
+    let out = Command::new(mach()).arg("build").output().unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr_of(&out).contains("usage: tock build <file.tk> [-o name]"));
+    assert!(stderr_of(&out).contains("usage: mach build <file.mach> [-o name]"));
 
-    let out = Command::new(tock()).args(["build", "x.tk", "-z"]).output().unwrap();
+    let out = Command::new(mach()).args(["build", "x.mach", "-z"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr_of(&out).contains("unknown option `-z`"));
 
-    let out = Command::new(tock()).args(["build", "x.tk", "-o"]).output().unwrap();
+    let out = Command::new(mach()).args(["build", "x.mach", "-o"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(stderr_of(&out).contains("`-o` needs an output name"));
 
-    let out = Command::new(tock()).args(["build", "a.tk", "b.tk"]).output().unwrap();
+    let out = Command::new(mach()).args(["build", "a.mach", "b.mach"]).output().unwrap();
     assert_eq!(out.status.code(), Some(2));
-    assert!(stderr_of(&out).contains("unexpected argument `b.tk`"));
+    assert!(stderr_of(&out).contains("unexpected argument `b.mach`"));
 
-    let out = Command::new(tock())
-        .args(["run", "/nonexistent-tock-dir/missing.tk"])
+    let out = Command::new(mach())
+        .args(["run", "/nonexistent-mach-dir/missing.mach"])
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
-    assert!(stderr_of(&out).contains("cannot read `/nonexistent-tock-dir/missing.tk`"));
+    assert!(stderr_of(&out).contains("cannot read `/nonexistent-mach-dir/missing.mach`"));
 }
 
 #[test]
@@ -414,12 +414,12 @@ fn cli_build_default_name_and_custom_output() {
     let dir = temp_dir("build");
     let src_path = write_prog(
         &dir,
-        "hello_build.tk",
+        "hello_build.mach",
         "print(\"built\", 20 + 22, args()[0])\n",
     );
 
     // Default output name: the file stem, in the current directory.
-    let out = Command::new(tock())
+    let out = Command::new(mach())
         .arg("build")
         .arg(&src_path)
         .current_dir(&dir)
@@ -435,7 +435,7 @@ fn cli_build_default_name_and_custom_output() {
 
     // Custom output name with -o.
     let custom = dir.join(format!("custom_bin{}", exe_suffix()));
-    let out = Command::new(tock())
+    let out = Command::new(mach())
         .args(["build"])
         .arg(&src_path)
         .arg("-o")
@@ -449,15 +449,15 @@ fn cli_build_default_name_and_custom_output() {
     assert_eq!(stdout_of(&run), "built 42 yes\n");
 
     // A compile error in `build` exits 1 and names the file and line.
-    let bad = write_prog(&dir, "bad.tk", "let x = 1 +");
-    let out = Command::new(tock())
+    let bad = write_prog(&dir, "bad.mach", "let x = 1 +");
+    let out = Command::new(mach())
         .arg("build")
         .arg(&bad)
         .current_dir(&dir)
         .output()
         .unwrap();
     assert_eq!(out.status.code(), Some(1));
-    assert!(stderr_of(&out).contains("bad.tk:line 1:"));
+    assert!(stderr_of(&out).contains("bad.mach:line 1:"));
     assert!(!dir.join(format!("bad{}", exe_suffix())).exists());
 
     let _ = fs::remove_dir_all(&dir);
@@ -469,25 +469,25 @@ fn cli_build_default_name_and_custom_output() {
 
 fn run_example(name: &str, args: &[&str]) -> Output {
     let path = repo().join("examples").join(name);
-    Command::new(tock())
+    Command::new(mach())
         .arg("run")
         .arg(&path)
         .args(args)
         .output()
-        .expect("failed to start tock")
+        .expect("failed to start mach")
 }
 
 #[test]
 fn example_hello() {
-    let out = run_example("hello.tk", &[]);
-    assert_ok(&out, "hello.tk");
-    assert_eq!(stdout_of(&out), "Hello from Tock!\n");
+    let out = run_example("hello.mach", &[]);
+    assert_ok(&out, "hello.mach");
+    assert_eq!(stdout_of(&out), "Hello from Mach!\n");
 }
 
 #[test]
 fn example_fizzbuzz() {
-    let out = run_example("fizzbuzz.tk", &[]);
-    assert_ok(&out, "fizzbuzz.tk");
+    let out = run_example("fizzbuzz.mach", &[]);
+    assert_ok(&out, "fizzbuzz.mach");
     assert_eq!(
         stdout_of(&out),
         "1\n2\nFizz\n4\nBuzz\nFizz\n7\n8\nFizz\nBuzz\n11\nFizz\n13\n14\nFizzBuzz\n16\n17\nFizz\n19\nBuzz\n"
@@ -496,8 +496,8 @@ fn example_fizzbuzz() {
 
 #[test]
 fn example_fib() {
-    let out = run_example("fib.tk", &[]);
-    assert_ok(&out, "fib.tk");
+    let out = run_example("fib.mach", &[]);
+    assert_ok(&out, "fib.mach");
     let text = stdout_of(&out);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 17);
@@ -511,12 +511,12 @@ fn example_fib() {
 fn example_word_count() {
     let data = repo().join("examples").join("data").join("words.txt");
     let data_str = data.to_str().unwrap();
-    let out = run_example("word_count.tk", &[data_str]);
-    assert_ok(&out, "word_count.tk");
+    let out = run_example("word_count.mach", &[data_str]);
+    assert_ok(&out, "word_count.mach");
     assert_eq!(stdout_of(&out), format!("5 27 152 {}\n", data_str));
 
-    let out = run_example("word_count.tk", &[]);
-    assert_ok(&out, "word_count.tk usage");
+    let out = run_example("word_count.mach", &[]);
+    assert_ok(&out, "word_count.mach usage");
     assert_eq!(stdout_of(&out), "usage: word_count <file>\n");
 }
 
@@ -525,20 +525,20 @@ fn example_csv_total() {
     let data = repo().join("examples").join("data").join("sales.csv");
     let data_str = data.to_str().unwrap();
 
-    let out = run_example("csv_total.tk", &[data_str, "2"]);
-    assert_ok(&out, "csv_total.tk col 2");
+    let out = run_example("csv_total.mach", &[data_str, "2"]);
+    assert_ok(&out, "csv_total.mach col 2");
     assert_eq!(stdout_of(&out), "total 185\n");
 
-    let out = run_example("csv_total.tk", &[data_str, "1"]);
-    assert_ok(&out, "csv_total.tk col 1");
+    let out = run_example("csv_total.mach", &[data_str, "1"]);
+    assert_ok(&out, "csv_total.mach col 1");
     assert_eq!(stdout_of(&out), "total 174\n");
 
-    let out = run_example("csv_total.tk", &[data_str, "0"]);
-    assert_ok(&out, "csv_total.tk text column");
+    let out = run_example("csv_total.mach", &[data_str, "0"]);
+    assert_ok(&out, "csv_total.mach text column");
     assert_eq!(stdout_of(&out), "total 0\n");
 
-    let out = run_example("csv_total.tk", &[]);
-    assert_ok(&out, "csv_total.tk usage");
+    let out = run_example("csv_total.mach", &[]);
+    assert_ok(&out, "csv_total.mach usage");
     assert_eq!(stdout_of(&out), "usage: csv_total <file.csv> <column>\n");
 }
 
@@ -553,10 +553,10 @@ fn example_bulk_render() {
     let p1 = f1.to_str().unwrap();
     let p2 = f2.to_str().unwrap();
 
-    let out = run_example("bulk_render.tk", &[p1, p2]);
-    assert_ok(&out, "bulk_render.tk");
+    let out = run_example("bulk_render.mach", &[p1, p2]);
+    assert_ok(&out, "bulk_render.mach");
 
-    let expected = template.replace("{{NAME}}", "Tock");
+    let expected = template.replace("{{NAME}}", "Mach");
     let out1 = fs::read_to_string(dir.join("a.txt.out")).unwrap();
     let out2 = fs::read_to_string(dir.join("b.txt.out")).unwrap();
     assert_eq!(out1, expected);
@@ -572,8 +572,8 @@ fn example_bulk_render() {
         )
     );
 
-    let out = run_example("bulk_render.tk", &[]);
-    assert_ok(&out, "bulk_render.tk usage");
+    let out = run_example("bulk_render.mach", &[]);
+    assert_ok(&out, "bulk_render.mach usage");
     assert_eq!(stdout_of(&out), "usage: bulk_render <file> [file...]\n");
 
     let _ = fs::remove_dir_all(&dir);

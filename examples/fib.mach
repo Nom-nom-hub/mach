@@ -1,4 +1,4 @@
-# Recursive Fibonacci, a quick look at how fast Tock runs.
+# Recursive Fibonacci, a quick look at how fast Mach runs.
 fn fib(n: int) -> int {
     if n < 2 {
         return n

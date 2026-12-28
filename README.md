@@ -1,10 +1,10 @@
-# Tock
+# Mach
 
 **Easy like a Python script, fast like C.**
 
-Tock is a small scripting language that compiles to native code. One `.tk` file, no build step you have to think about, and a real binary underneath.
+Mach is a small scripting language that compiles to native code. One `.mach` file, no build step you have to think about, and a real binary underneath.
 
-```tock
+```mach
 fn fib(n: int) -> int {
     if n < 2 { return n }
     return fib(n - 1) + fib(n - 2)
@@ -14,18 +14,18 @@ print("fib(30) =", fib(30))
 ```
 
 ```
-$ tock run examples/fib.tk
+$ mach run examples/fib.mach
 0 0
 1 1
 ...
 fib(30) = 832040
 ```
 
-Tock is written in Rust. The compiler has a lexer, a parser, a static type checker and a C code generator. It emits C and calls the system C compiler (`clang`, or `gcc` when `clang` is missing) with `-O3`. That is how v0.1 gets C speed without hand-written machine code.
+Mach is written in Rust. The compiler has a lexer, a parser, a static type checker and a C code generator. It emits C and calls the system C compiler (`clang`, or `gcc` when `clang` is missing) with `-O3`. That is how v0.1 gets C speed without hand-written machine code.
 
 **Status: v0.1.** The surface is deliberately small. Three new features per round, not thirty.
 
-CI: [![CI](https://github.com/Nom-nom-hub/tock/actions/workflows/ci.yml/badge.svg)](https://github.com/Nom-nom-hub/tock/actions/workflows/ci.yml)
+CI: [![CI](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml/badge.svg)](https://github.com/Nom-nom-hub/mach/actions/workflows/ci.yml)
 
 ---
 
@@ -37,27 +37,27 @@ Requirements:
 - A C compiler: `clang` or `gcc` (set `CC` to choose a different one)
 
 ```sh
-git clone https://github.com/Nom-nom-hub/tock.git
-cd tock
+git clone https://github.com/Nom-nom-hub/mach.git
+cd mach
 cargo build --release
 
-./target/release/tock run examples/hello.tk
-./target/release/tock run examples/fib.tk
-./target/release/tock run examples/word_count.tk examples/data/words.txt
+./target/release/mach run examples/hello.mach
+./target/release/mach run examples/fib.mach
+./target/release/mach run examples/word_count.mach examples/data/words.txt
 ```
 
 Put the binary on your `PATH` if you like:
 
 ```sh
 export PATH="$PWD/target/release:$PATH"
-tock run examples/fizzbuzz.tk
+mach run examples/fizzbuzz.mach
 ```
 
 Build a native binary that stays on disk:
 
 ```sh
-tock build examples/hello.tk            # writes ./hello
-tock build examples/hello.tk -o greet   # writes ./greet
+mach build examples/hello.mach            # writes ./hello
+mach build examples/hello.mach -o greet   # writes ./greet
 ./hello
 ```
 
@@ -65,23 +65,23 @@ CLI:
 
 | Command | What it does |
 | --- | --- |
-| `tock run <file.tk> [args...]` | Compile to a temp binary, run it, delete the temp files. `args()` inside the program gets `[args...]`. |
-| `tock build <file.tk> [-o name]` | Compile and leave a native binary. Default name is the file stem in the current directory. |
-| `tock version` | Print the version. |
-| `tock help` | Print usage. |
+| `mach run <file.mach> [args...]` | Compile to a temp binary, run it, delete the temp files. `args()` inside the program gets `[args...]`. |
+| `mach build <file.mach> [-o name]` | Compile and leave a native binary. Default name is the file stem in the current directory. |
+| `mach version` | Print the version. |
+| `mach help` | Print usage. |
 
 Environment variables:
 
 | Variable | Effect |
 | --- | --- |
 | `CC` | C compiler to call (default: `clang`, then `gcc`, then `cc`). |
-| `TOCK_CFLAGS` | Extra flags added to the C compiler command line. |
+| `MACH_CFLAGS` | Extra flags added to the C compiler command line. |
 
 Compile errors name the file and line:
 
 ```
-$ tock run bad.tk
-tock: bad.tk:line 1: operator `+` cannot be used on int and bool
+$ mach run bad.mach
+mach: bad.mach:line 1: operator `+` cannot be used on int and bool
 ```
 
 Runtime errors print to stderr and exit with code 1:
@@ -100,11 +100,11 @@ The claim is not a slogan here. Run it yourself:
 python3 bench/bench.py --runs 5
 ```
 
-The script generates the input file, builds each Tock program with `tock build`, checks that Tock and Python print the same result, and reports the best wall-clock time over 5 runs for each task. Both languages run the **same algorithm** on the same input. The Tock side is the compiled native binary; the Python side is `python3 script.py`.
+The script generates the input file, builds each Mach program with `mach build`, checks that Mach and Python print the same result, and reports the best wall-clock time over 5 runs for each task. Both languages run the **same algorithm** on the same input. The Mach side is the compiled native binary; the Python side is `python3 script.py`.
 
 Measured on December 28, 2026, on a Linux x86_64 cloud VM (2 vCPU), Rust 1.101.0, gcc 13.3.0, Python 3.12.3:
 
-| Task | Tock | Python 3 | Speedup |
+| Task | Mach | Python 3 | Speedup |
 | --- | ---: | ---: | ---: |
 | **Tight loop**: 20,000,000 iterations of `total += (i * 3) % 7` | 16.60 ms | 2,235.90 ms | **134.7x** |
 | **String building**: 50,000 appends of `i` and `"\n"` into one string | 3.91 ms | 188.74 ms | **48.3x** |
@@ -115,18 +115,18 @@ Other numbers from the same machine:
 
 | Measurement | Time |
 | --- | ---: |
-| `tock run bench/hello.tk` (Rust compile, C compile, run, cleanup) | 26.90 ms |
-| `tock build bench/hello.tk` (mostly the C compiler) | ~30 ms |
+| `mach run bench/hello.mach` (Rust compile, C compile, run, cleanup) | 26.90 ms |
+| `mach build bench/hello.mach` (mostly the C compiler) | ~30 ms |
 | Size of the built `hello` binary | 16,048 bytes |
 
 How to read these numbers:
 
-- `bench/tight_loop.*` is the pure compute case: integer arithmetic in a `while` loop. Tock's static types let the C compiler keep everything in registers, so the loop compiles to simple integer instructions.
-- `bench/string_build.*` does one append per iteration. Tock grows the string in place when it is the only owner, the same idea as CPython's `+=` fast path, but without interpreter overhead. This is 48x, not 135x, because CPython's `+=` is already well optimized.
-- `bench/file_read.*` is a byte-by-byte scan written the same way in both languages. Python's C-level helpers (`str.split()`, `bytes.count()`) would close most of this gap; a Python program that uses those helpers is still usually several times slower than Tock, but the benchmark measures the loop, not the library call.
+- `bench/tight_loop.*` is the pure compute case: integer arithmetic in a `while` loop. Mach's static types let the C compiler keep everything in registers, so the loop compiles to simple integer instructions.
+- `bench/string_build.*` does one append per iteration. Mach grows the string in place when it is the only owner, the same idea as CPython's `+=` fast path, but without interpreter overhead. This is 48x, not 135x, because CPython's `+=` is already well optimized.
+- `bench/file_read.*` is a byte-by-byte scan written the same way in both languages. Python's C-level helpers (`str.split()`, `bytes.count()`) would close most of this gap; a Python program that uses those helpers is still usually several times slower than Mach, but the benchmark measures the loop, not the library call.
 - Numbers depend on the machine, the compiler and the Python version. Rerun the script on your own box before you quote them.
 
-The honest summary: on these tasks Tock v0.1 is **26x to 135x faster than Python 3**, starts in **about a third of a millisecond**, and `tock build` takes about 30 ms once.
+The honest summary: on these tasks Mach v0.1 is **26x to 135x faster than Python 3**, starts in **about a third of a millisecond**, and `mach build` takes about 30 ms once.
 
 ---
 
@@ -134,16 +134,16 @@ The honest summary: on these tasks Tock v0.1 is **26x to 135x faster than Python
 
 | File | What it shows | Run it |
 | --- | --- | --- |
-| `examples/hello.tk` | The smallest program. | `tock run examples/hello.tk` |
-| `examples/fib.tk` | Recursion and functions. | `tock run examples/fib.tk` |
-| `examples/fizzbuzz.tk` | `while`, `if`/`elif`/`else`, `%`. | `tock run examples/fizzbuzz.tk` |
-| `examples/word_count.tk` | Read a file, scan characters, return a list. Like `wc`. | `tock run examples/word_count.tk examples/data/words.txt` |
-| `examples/csv_total.tk` | Parse a CSV file by hand and sum one column. | `tock run examples/csv_total.tk examples/data/sales.csv 2` |
-| `examples/bulk_render.tk` | Template replace over many files, writes `<file>.out`. | `tock run examples/bulk_render.tk examples/data/template.txt` |
+| `examples/hello.mach` | The smallest program. | `mach run examples/hello.mach` |
+| `examples/fib.mach` | Recursion and functions. | `mach run examples/fib.mach` |
+| `examples/fizzbuzz.mach` | `while`, `if`/`elif`/`else`, `%`. | `mach run examples/fizzbuzz.mach` |
+| `examples/word_count.mach` | Read a file, scan characters, return a list. Like `wc`. | `mach run examples/word_count.mach examples/data/words.txt` |
+| `examples/csv_total.mach` | Parse a CSV file by hand and sum one column. | `mach run examples/csv_total.mach examples/data/sales.csv 2` |
+| `examples/bulk_render.mach` | Template replace over many files, writes `<file>.out`. | `mach run examples/bulk_render.mach examples/data/template.txt` |
 
 About the two example ideas that were on the wish list:
 
-- **Rename files** does not fit in v0.1. The std has no directory listing and no rename or delete builtin, so a program cannot discover files or move them. `bulk_render.tk` covers the "batch process files" shape that does fit (read, transform, write), and a shell loop can call a `tock build` binary on each file.
+- **Rename files** does not fit in v0.1. The std has no directory listing and no rename or delete builtin, so a program cannot discover files or move them. `bulk_render.mach` covers the "batch process files" shape that does fit (read, transform, write), and a shell loop can call a `mach build` binary on each file.
 - **Tiny HTTP GET** does not fit in v0.1 either. There is no socket or network builtin, and `read_file` only opens local files.
 
 Both are good candidates for a later round, as long as the std stays small.
@@ -154,13 +154,13 @@ Both are good candidates for a later round, as long as the std stays small.
 
 ### A program
 
-A `.tk` file is a list of top-level statements plus zero or more `fn` definitions. Top-level statements run in order as the body of `main`. Functions can only be defined at top level.
+A `.mach` file is a list of top-level statements plus zero or more `fn` definitions. Top-level statements run in order as the body of `main`. Functions can only be defined at top level.
 
 Comments start with `#` and run to the end of the line. Newlines and indentation do not matter; blocks use `{ }`.
 
 ### Types
 
-Tock is statically typed, so the compiler can emit plain C types.
+Mach is statically typed, so the compiler can emit plain C types.
 
 | Type | Meaning |
 | --- | --- |
@@ -175,9 +175,9 @@ Tock is statically typed, so the compiler can emit plain C types.
 
 ### Bindings and assignment
 
-```tock
+```mach
 let count = 10               # type inferred: int
-let name = "Tock"            # str
+let name = "Mach"            # str
 let ratio = 1.5              # float
 let empty: [int] = []        # annotation needed for an empty list
 let mixed = [1, 2.5, 3]      # [float]: ints promote to float
@@ -226,7 +226,7 @@ Details worth knowing:
 
 ### Strings
 
-```tock
+```mach
 let s = "hello"
 print(len(s))        # 5
 print(s[0])          # h      (a one-character string)
@@ -237,12 +237,12 @@ print(s < "help")    # true
 
 - Indexing returns a new one-character `str`; the index must be an `int`.
 - Negative indexes and out-of-range indexes are runtime errors.
-- Strings are immutable values. `a = a + b` is the way to build one, and it is fast: when Tock knows the left string has no other owner, it appends in place.
+- Strings are immutable values. `a = a + b` is the way to build one, and it is fast: when Mach knows the left string has no other owner, it appends in place.
 - Characters are bytes. Indexing a non-ASCII string gives one byte, not one Unicode code point.
 
 ### Lists
 
-```tock
+```mach
 let xs = [10, 20, 30]
 print(len(xs), xs[0], xs[2])   # 3 10 30
 
@@ -260,7 +260,7 @@ print(total)                   # 60
 
 ### Control flow
 
-```tock
+```mach
 if n < 0 {
     print("negative")
 } elif n == 0 {
@@ -285,7 +285,7 @@ for word in ["a", "b"] {
 
 ### Functions
 
-```tock
+```mach
 fn add(a: int, b: int) -> int {
     return a + b
 }
@@ -317,7 +317,7 @@ fn total(xs: [int]) -> int {
 | `len` | `len(x: str) -> int` or `len(x: [T]) -> int` | Number of bytes in a string, or elements in a list. |
 | `read_file` | `read_file(path: str) -> str` | Reads the whole file as bytes. Runtime error if it cannot be opened. |
 | `write_file` | `write_file(path: str, content: str) -> int` | Writes the whole string to the file (overwrites). Returns the number of bytes written. Runtime error on failure. |
-| `args` | `args() -> [str]` | The program arguments after the script/binary name. For `tock run prog.tk a b`, `args()` is `["a", "b"]`. |
+| `args` | `args() -> [str]` | The program arguments after the script/binary name. For `mach run prog.mach a b`, `args()` is `["a", "b"]`. |
 
 That is all of them. Builtin names cannot be redefined.
 
@@ -351,13 +351,13 @@ The obvious next round, in rough order of usefulness: `break`/`continue`, list `
 ## How it works
 
 ```
-source .tk
+source .mach
    │  src/lexer.rs      tokens
    │  src/parser.rs     AST (src/ast.rs)
    │  src/checker.rs    static types filled into the AST
    │  src/codegen.rs    C source, with src/runtime.c embedded
    ▼
-/tmp/tock-*/tock_prog.c
+/tmp/mach-*/mach_prog.c
    │  clang / gcc  -O3 -std=c11
    ▼
 native binary  (temp binary for `run`, kept file for `build`)
@@ -365,7 +365,7 @@ native binary  (temp binary for `run`, kept file for `build`)
 
 - `src/runtime.c` is `include_str!`-ed into the compiler and written into every generated C file. It holds the reference-counted string and list code, printing, file I/O and argument handling.
 - Generated C uses plain native types (`int64_t`, `double`, `bool`, `TkStr*`, `TkList*`) because the checker already knows every type. There is no boxed value representation, so arithmetic loops compile to the same instructions a C programmer would get.
-- `tock run` compiles into a fresh temp directory and removes it after the program exits. `tock build` removes only its temp C file.
+- `mach run` compiles into a fresh temp directory and removes it after the program exits. `mach build` removes only its temp C file.
 
 Project layout:
 
@@ -373,8 +373,8 @@ Project layout:
 src/           compiler (Rust) + runtime.c
 examples/      sample programs and small data files
 tests/lang.rs  end-to-end tests (compile and run with the real binary)
-tests/cases/   NAME.tk -> expected output NAME.out
-bench/         benchmark scripts (Tock and Python versions) and bench.py
+tests/cases/   NAME.mach -> expected output NAME.out
+bench/         benchmark scripts (Mach and Python versions) and bench.py
 .github/       CI workflow (Linux and macOS)
 ```
 
@@ -386,7 +386,7 @@ bench/         benchmark scripts (Tock and Python versions) and bench.py
 cargo test --release
 ```
 
-The suite has 17 end-to-end tests that run the real `tock` binary:
+The suite has 17 end-to-end tests that run the real `mach` binary:
 
 - 8 language cases in `tests/cases/` (arithmetic, strings, lists, control flow, functions, scope, empty program, comments only) compared against expected output
 - builtins and `args`, including file write/read round trips and arguments with spaces and UTF-8

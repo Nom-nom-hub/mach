@@ -1,5 +1,5 @@
 The quick brown fox jumps over the lazy dog.
-Tock turns a short script into native code.
+Mach turns a short script into native code.
 Small language, big speed.
 
 Nam et ipsa scientia potestas est.
