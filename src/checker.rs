@@ -3,7 +3,21 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::*;
 use crate::error::Error;
 
-pub const BUILTINS: [&str; 5] = ["print", "len", "read_file", "write_file", "args"];
+pub const BUILTINS: [&str; 13] = [
+    "print",
+    "len",
+    "read_file",
+    "write_file",
+    "args",
+    "push",
+    "split",
+    "join",
+    "keys",
+    "values",
+    "json_parse",
+    "json_write",
+    "run_cmd",
+];
 
 #[derive(Clone, Debug)]
 pub struct FuncSig {
@@ -112,6 +126,7 @@ struct Checker<'a> {
     sigs: &'a HashMap<String, FuncSig>,
     ret: Type,
     in_fn: bool,
+    loop_depth: usize,
 }
 
 impl<'a> Checker<'a> {
@@ -121,6 +136,7 @@ impl<'a> Checker<'a> {
             sigs,
             ret,
             in_fn,
+            loop_depth: 0,
         }
     }
 
@@ -213,6 +229,85 @@ impl<'a> Checker<'a> {
                     ));
                 }
             }
+            StmtKind::AssignIndex { name, index, value } => {
+                let var_ty = match self.lookup(name) {
+                    Some(t) => t.clone(),
+                    None => {
+                        return Err(Error::new(
+                            line,
+                            format!("undefined variable `{}` (define it with `let` first)", name),
+                        ))
+                    }
+                };
+                match var_ty {
+                    Type::List(elem) => {
+                        let it = self.expr(index, None)?;
+                        if it != Type::Int {
+                            return Err(Error::new(
+                                index.line,
+                                format!("index must be int, found {}", it),
+                            ));
+                        }
+                        let vt = self.expr(value, Some(&elem))?;
+                        self.no_void(&vt, value.line)?;
+                        if !vt.assignable_to(&elem) {
+                            return Err(Error::new(
+                                value.line,
+                                format!(
+                                    "cannot assign a value of type {} to a list element of type {}",
+                                    vt, elem
+                                ),
+                            ));
+                        }
+                    }
+                    Type::Map(_, val_ty) => {
+                        let kt = self.expr(index, None)?;
+                        if kt != Type::Str {
+                            return Err(Error::new(
+                                index.line,
+                                format!("map key must be str, found {}", kt),
+                            ));
+                        }
+                        let vt = self.expr(value, Some(&val_ty))?;
+                        self.no_void(&vt, value.line)?;
+                        if !vt.assignable_to(&val_ty) {
+                            return Err(Error::new(
+                                value.line,
+                                format!(
+                                    "cannot assign a value of type {} to a map value of type {}",
+                                    vt, val_ty
+                                ),
+                            ));
+                        }
+                    }
+                    Type::Json => {
+                        let kt = self.expr(index, None)?;
+                        if kt != Type::Str && kt != Type::Int {
+                            return Err(Error::new(
+                                index.line,
+                                format!("json index must be str or int, found {}", kt),
+                            ));
+                        }
+                        let vt = self.expr(value, Some(&Type::Json))?;
+                        self.no_void(&vt, value.line)?;
+                        if !vt.is_json_compatible() {
+                            return Err(Error::new(
+                                value.line,
+                                format!("cannot store a value of type {} in json", vt),
+                            ));
+                        }
+                    }
+                    other => {
+                        return Err(Error::new(
+                            line,
+                            format!(
+                                "expected an expression, found `=`; cannot assign to an index of a value of type {}",
+                                other
+                            ),
+                        ))
+                    }
+                }
+            }
             StmtKind::If {
                 cond,
                 then,
@@ -234,12 +329,22 @@ impl<'a> Checker<'a> {
             StmtKind::While { cond, body } => {
                 let ct = self.expr(cond, None)?;
                 self.require_bool(&ct, cond.line, "while")?;
-                self.scoped_block(body)?;
+                self.loop_depth += 1;
+                let r = self.scoped_block(body);
+                self.loop_depth -= 1;
+                r?;
             }
             StmtKind::For { var, iter, body } => {
                 let it = self.expr(iter, None)?;
                 let elem = match &it {
                     Type::List(elem) => (**elem).clone(),
+                    Type::Json => Type::Json,
+                    Type::Map(_, _) => {
+                        return Err(Error::new(
+                            iter.line,
+                            "`for` needs a list; for a map use `for k in keys(m)` or `for v in values(m)`",
+                        ))
+                    }
                     other => {
                         return Err(Error::new(
                             iter.line,
@@ -248,12 +353,24 @@ impl<'a> Checker<'a> {
                     }
                 };
                 self.push_scope();
+                self.loop_depth += 1;
                 let r = (|| -> Result<(), Error> {
                     self.define(var, elem, line)?;
                     self.block_stmts(body)
                 })();
+                self.loop_depth -= 1;
                 self.pop_scope();
                 r?;
+            }
+            StmtKind::Break => {
+                if self.loop_depth == 0 {
+                    return Err(Error::new(line, "`break` can only be used inside a loop"));
+                }
+            }
+            StmtKind::Continue => {
+                if self.loop_depth == 0 {
+                    return Err(Error::new(line, "`continue` can only be used inside a loop"));
+                }
             }
             StmtKind::Return(value) => {
                 if !self.in_fn {
@@ -335,11 +452,16 @@ impl<'a> Checker<'a> {
             ExprKind::List(items) => {
                 let expected_elem = match expected {
                     Some(Type::List(t)) => Some((**t).clone()),
+                    // A list literal in a json context becomes a json array:
+                    // elements may have different types.
+                    Some(Type::Json) => Some(Type::Json),
                     _ => None,
                 };
                 if items.is_empty() {
                     match expected_elem {
                         Some(t) => Type::list_of(t),
+                        // An empty list in a json context is a json array.
+                        None if matches!(expected, Some(Type::Json)) => Type::list_of(Type::Json),
                         None => {
                             return Err(Error::new(
                                 line,
@@ -398,6 +520,74 @@ impl<'a> Checker<'a> {
                     Type::list_of(elem_ty.unwrap_or(Type::Unknown))
                 }
             }
+            ExprKind::Map(pairs) => {
+                let expected_val = match expected {
+                    Some(Type::Map(k, v)) if **k == Type::Str => Some((**v).clone()),
+                    // A map literal in a json context becomes a map of json values.
+                    Some(Type::Json) => Some(Type::Json),
+                    _ => None,
+                };
+                for (k, _) in pairs.iter_mut() {
+                    let kt = self.expr(k, None)?;
+                    self.no_void(&kt, k.line)?;
+                    if kt != Type::Str {
+                        return Err(Error::new(
+                            k.line,
+                            format!("map key must be str, found {}", kt),
+                        ));
+                    }
+                }
+                if let Some(et) = expected_val {
+                    for (_, v) in pairs.iter_mut() {
+                        let t = self.expr(v, Some(&et))?;
+                        self.no_void(&t, v.line)?;
+                        if !t.assignable_to(&et) {
+                            return Err(Error::new(
+                                v.line,
+                                format!("map value has type {}, expected {}", t, et),
+                            ));
+                        }
+                    }
+                    Type::Map(Box::new(Type::Str), Box::new(et))
+                } else if pairs.is_empty() {
+                    return Err(Error::new(
+                        line,
+                        "cannot infer the type of an empty map; add a type annotation, for example `let m: {str: int} = {}`",
+                    ));
+                } else {
+                    let mut val_ty: Option<Type> = None;
+                    for (_, v) in pairs.iter_mut() {
+                        let hint = val_ty.clone();
+                        let t = self.expr(v, hint.as_ref())?;
+                        self.no_void(&t, v.line)?;
+                        if t == Type::Unknown || t == Type::Error {
+                            return Err(Error::new(
+                                v.line,
+                                "cannot infer map value type; add a type annotation",
+                            ));
+                        }
+                        val_ty = match val_ty {
+                            None => Some(t),
+                            Some(prev) => {
+                                if prev == t {
+                                    Some(prev)
+                                } else if let Some(p) = Type::promote(&prev, &t) {
+                                    Some(p)
+                                } else {
+                                    return Err(Error::new(
+                                        v.line,
+                                        format!(
+                                            "map values must all have the same type (found {} and {})",
+                                            prev, t
+                                        ),
+                                    ));
+                                }
+                            }
+                        };
+                    }
+                    Type::Map(Box::new(Type::Str), Box::new(val_ty.unwrap_or(Type::Unknown)))
+                }
+            }
             ExprKind::Unary { op, expr } => {
                 let t = self.expr(expr, None)?;
                 self.no_void(&t, expr.line)?;
@@ -428,6 +618,15 @@ impl<'a> Checker<'a> {
                 self.no_void(&lt, left.line)?;
                 self.no_void(&rt, right.line)?;
                 let op = *op;
+                if (lt == Type::Json || rt == Type::Json) && op != BinOp::In {
+                    return Err(Error::new(
+                        line,
+                        format!(
+                            "operator `{}` cannot be used on json; assign the json value to a typed variable first",
+                            op.symbol()
+                        ),
+                    ));
+                }
                 match op {
                     BinOp::Add => {
                         if lt == Type::Str || rt == Type::Str {
@@ -520,6 +719,26 @@ impl<'a> Checker<'a> {
                             ));
                         }
                     }
+                    BinOp::In => {
+                        if lt != Type::Str {
+                            return Err(Error::new(
+                                line,
+                                format!("operator `in` needs a str key on the left, found {}", lt),
+                            ));
+                        }
+                        match &rt {
+                            Type::Map(_, _) | Type::Json => Type::Bool,
+                            other => {
+                                return Err(Error::new(
+                                    line,
+                                    format!(
+                                        "operator `in` needs a map or json on the right, found {}",
+                                        other
+                                    ),
+                                ))
+                            }
+                        }
+                    }
                     BinOp::And | BinOp::Or => {
                         if lt == Type::Bool && rt == Type::Bool {
                             Type::Bool
@@ -542,15 +761,43 @@ impl<'a> Checker<'a> {
                 let tt = self.expr(target, None)?;
                 let it = self.expr(index, None)?;
                 self.no_void(&tt, target.line)?;
-                if it != Type::Int {
-                    return Err(Error::new(
-                        index.line,
-                        format!("index must be int, found {}", it),
-                    ));
-                }
                 match tt {
-                    Type::List(elem) => *elem,
-                    Type::Str => Type::Str,
+                    Type::List(elem) => {
+                        if it != Type::Int {
+                            return Err(Error::new(
+                                index.line,
+                                format!("index must be int, found {}", it),
+                            ));
+                        }
+                        *elem
+                    }
+                    Type::Str => {
+                        if it != Type::Int {
+                            return Err(Error::new(
+                                index.line,
+                                format!("index must be int, found {}", it),
+                            ));
+                        }
+                        Type::Str
+                    }
+                    Type::Map(_, v) => {
+                        if it != Type::Str {
+                            return Err(Error::new(
+                                index.line,
+                                format!("map key must be str, found {}", it),
+                            ));
+                        }
+                        *v
+                    }
+                    Type::Json => {
+                        if it != Type::Str && it != Type::Int {
+                            return Err(Error::new(
+                                index.line,
+                                format!("json index must be str or int, found {}", it),
+                            ));
+                        }
+                        Type::Json
+                    }
                     other => {
                         return Err(Error::new(
                             line,
@@ -571,10 +818,10 @@ impl<'a> Checker<'a> {
                     let t = self.expr(a, None)?;
                     self.no_void(&t, a.line)?;
                     if matches!(t, Type::List(_)) {
-                        return Err(Error::new(
-                            a.line,
-                            "cannot print a list in v0.1",
-                        ));
+                        return Err(Error::new(a.line, "cannot print a list in v0.1"));
+                    }
+                    if matches!(t, Type::Map(_, _)) {
+                        return Err(Error::new(a.line, "cannot print a map; use json_write"));
                     }
                 }
                 Ok(Type::Void)
@@ -584,7 +831,7 @@ impl<'a> Checker<'a> {
                 let t = self.expr(&mut args[0], None)?;
                 self.no_void(&t, args[0].line)?;
                 match t {
-                    Type::Str | Type::List(_) => Ok(Type::Int),
+                    Type::Str | Type::List(_) | Type::Map(_, _) | Type::Json => Ok(Type::Int),
                     other => Err(Error::new(
                         line,
                         format!("`len` needs a str or a list, found {}", other),
@@ -605,6 +852,81 @@ impl<'a> Checker<'a> {
             "args" => {
                 self.arity(name, args.len(), 0, line)?;
                 Ok(Type::list_of(Type::Str))
+            }
+            "push" => {
+                self.arity(name, args.len(), 2, line)?;
+                let list_ty = self.expr(&mut args[0], None)?;
+                self.no_void(&list_ty, args[0].line)?;
+                let elem = match list_ty {
+                    Type::List(elem) => *elem,
+                    other => {
+                        return Err(Error::new(
+                            line,
+                            format!("`push` needs a list, found {}", other),
+                        ))
+                    }
+                };
+                self.check_arg(&mut args[1], &elem, name, 1)?;
+                Ok(Type::Void)
+            }
+            "split" => {
+                self.arity(name, args.len(), 2, line)?;
+                self.check_arg(&mut args[0], &Type::Str, name, 0)?;
+                self.check_arg(&mut args[1], &Type::Str, name, 1)?;
+                Ok(Type::list_of(Type::Str))
+            }
+            "join" => {
+                self.arity(name, args.len(), 2, line)?;
+                self.check_arg(&mut args[0], &Type::list_of(Type::Str), name, 0)?;
+                self.check_arg(&mut args[1], &Type::Str, name, 1)?;
+                Ok(Type::Str)
+            }
+            "keys" => {
+                self.arity(name, args.len(), 1, line)?;
+                let t = self.expr(&mut args[0], None)?;
+                self.no_void(&t, args[0].line)?;
+                match t {
+                    Type::Map(_, _) | Type::Json => Ok(Type::list_of(Type::Str)),
+                    other => Err(Error::new(
+                        line,
+                        format!("`keys` needs a map or json, found {}", other),
+                    )),
+                }
+            }
+            "values" => {
+                self.arity(name, args.len(), 1, line)?;
+                let t = self.expr(&mut args[0], None)?;
+                self.no_void(&t, args[0].line)?;
+                match t {
+                    Type::Map(_, v) => Ok(Type::list_of(*v)),
+                    Type::Json => Ok(Type::Json),
+                    other => Err(Error::new(
+                        line,
+                        format!("`values` needs a map or json, found {}", other),
+                    )),
+                }
+            }
+            "json_parse" => {
+                self.arity(name, args.len(), 1, line)?;
+                self.check_arg(&mut args[0], &Type::Str, name, 0)?;
+                Ok(Type::Json)
+            }
+            "json_write" => {
+                self.arity(name, args.len(), 1, line)?;
+                let t = self.expr(&mut args[0], Some(&Type::Json))?;
+                self.no_void(&t, args[0].line)?;
+                if !t.is_json_compatible() {
+                    return Err(Error::new(
+                        args[0].line,
+                        format!("`json_write` cannot write a value of type {}", t),
+                    ));
+                }
+                Ok(Type::Str)
+            }
+            "run_cmd" => {
+                self.arity(name, args.len(), 1, line)?;
+                self.check_arg(&mut args[0], &Type::Str, name, 0)?;
+                Ok(Type::Map(Box::new(Type::Str), Box::new(Type::Json)))
             }
             _ => {
                 let sig = match self.sigs.get(name) {
