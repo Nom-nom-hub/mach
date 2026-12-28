@@ -11,6 +11,8 @@ pub enum Kw {
     For,
     In,
     Return,
+    Break,
+    Continue,
     True,
     False,
     And,
@@ -20,6 +22,7 @@ pub enum Kw {
     TyFloat,
     TyBool,
     TyStr,
+    TyJson,
     TyVoid,
 }
 
@@ -99,6 +102,8 @@ fn kw_word(k: &Kw) -> &'static str {
         Kw::For => "for",
         Kw::In => "in",
         Kw::Return => "return",
+        Kw::Break => "break",
+        Kw::Continue => "continue",
         Kw::True => "true",
         Kw::False => "false",
         Kw::And => "and",
@@ -108,6 +113,7 @@ fn kw_word(k: &Kw) -> &'static str {
         Kw::TyFloat => "float",
         Kw::TyBool => "bool",
         Kw::TyStr => "str",
+        Kw::TyJson => "json",
         Kw::TyVoid => "void",
     }
 }
@@ -330,6 +336,8 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
                     "for" => Some(Kw::For),
                     "in" => Some(Kw::In),
                     "return" => Some(Kw::Return),
+                    "break" => Some(Kw::Break),
+                    "continue" => Some(Kw::Continue),
                     "true" => Some(Kw::True),
                     "false" => Some(Kw::False),
                     "and" => Some(Kw::And),
@@ -339,6 +347,7 @@ pub fn lex(src: &str) -> Result<Vec<Token>, Error> {
                     "float" => Some(Kw::TyFloat),
                     "bool" => Some(Kw::TyBool),
                     "str" => Some(Kw::TyStr),
+                    "json" => Some(Kw::TyJson),
                     "void" => Some(Kw::TyVoid),
                     _ => None,
                 };
