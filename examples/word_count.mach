@@ -1,0 +1,41 @@
+# Count lines, words and bytes in a file, like `wc`.
+#
+#   mach run examples/word_count.mach examples/data/words.txt
+
+fn is_space(c: str) -> bool {
+    return c == " " or c == "\n" or c == "\t" or c == "\r"
+}
+
+# Returns [lines, words, bytes].
+fn count(text: str) -> [int] {
+    let lines = 0
+    let words = 0
+    let bytes = len(text)
+    let in_word = false
+    let i = 0
+    while i < bytes {
+        let c = text[i]
+        if c == "\n" {
+            lines = lines + 1
+        }
+        if is_space(c) {
+            in_word = false
+        } else {
+            if not in_word {
+                words = words + 1
+                in_word = true
+            }
+        }
+        i = i + 1
+    }
+    return [lines, words, bytes]
+}
+
+let a = args()
+if len(a) == 0 {
+    print("usage: word_count <file>")
+} else {
+    let text = read_file(a[0])
+    let r = count(text)
+    print(r[0], r[1], r[2], a[0])
+}

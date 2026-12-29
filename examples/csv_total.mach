@@ -1,0 +1,81 @@
+# Sum one numeric column of a CSV file. The first row is a header.
+#
+#   mach run examples/csv_total.mach examples/data/sales.csv 2
+#
+# Columns are numbered from 0. The file has no quoted fields in this example.
+
+fn digit_value(c: str) -> int {
+    let digits = "0123456789"
+    let i = 0
+    while i < 10 {
+        if c == digits[i] {
+            return i
+        }
+        i = i + 1
+    }
+    return -1
+}
+
+# Parse an integer. Returns 0 for an empty field or bad text.
+fn parse_int(s: str) -> int {
+    let n = len(s)
+    let i = 0
+    let sign = 1
+    if n > 0 and s[0] == "-" {
+        sign = -1
+        i = 1
+    }
+    let value = 0
+    while i < n {
+        let d = digit_value(s[i])
+        if d < 0 {
+            return 0
+        }
+        value = value * 10 + d
+        i = i + 1
+    }
+    return value * sign
+}
+
+fn sum_column(text: str, col: int) -> int {
+    let total = 0
+    let n = len(text)
+    let i = 0
+    let cur = 0
+    let field = ""
+    let first_line = true
+    while i <= n {
+        let at_end = i == n
+        let c = " "
+        if not at_end {
+            c = text[i]
+        }
+        if at_end or c == "," or c == "\n" or c == "\r" {
+            if cur == col and not first_line {
+                total = total + parse_int(field)
+            }
+            field = ""
+            if c == "\n" {
+                first_line = false
+            }
+            if at_end or c == "\n" {
+                cur = 0
+            } else {
+                cur = cur + 1
+            }
+        } else {
+            field = field + c
+        }
+        i = i + 1
+    }
+    return total
+}
+
+let a = args()
+if len(a) < 2 {
+    print("usage: csv_total <file.csv> <column>")
+} else {
+    let text = read_file(a[0])
+    let col = parse_int(a[1])
+    print("total", sum_column(text, col))
+}

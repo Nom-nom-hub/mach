@@ -1,0 +1,16 @@
+let s = "hello"
+print(s, len(s), s[0], s[4])
+print(s + " " + "world", s + 1 + "!" + true + 2.5)
+print("a" < "b", "abc" < "abd", "b" < "abc", "abc" == "abc", "abc" != "abc")
+print("", len(""), "" == "")
+let t = s
+s = s + " there"
+print(t, s)
+let e = "line1\nline2\ttab \"quoted\" 'single' back\\slash"
+print(e)
+let digits = "0123456789"
+print(digits[2], digits[9])
+let a = "x"
+a = a + 1 + 2 + 3
+a = a + "y"
+print(a)

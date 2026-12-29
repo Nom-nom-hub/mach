@@ -1,0 +1,9 @@
+# Tight loop benchmark: sum (i * 3) % 7 for i in 0..N.
+let n = 20000000
+let total = 0
+let i = 0
+while i < n {
+    total = total + (i * 3) % 7
+    i = i + 1
+}
+print(total)

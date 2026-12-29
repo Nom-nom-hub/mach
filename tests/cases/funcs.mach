@@ -1,0 +1,32 @@
+fn add(a: int, b: int) -> int { return a + b }
+fn pick(flag: bool) -> int {
+    if flag { return 10 } else { return 20 }
+}
+fn join3(a: str, b: str, c: str) -> str { return a + b + c }
+fn shout(s: str) { print(s + "!") }
+fn count_down(n: int) -> str {
+    let out = ""
+    while n > 0 {
+        out = out + n + " "
+        n = n - 1
+    }
+    return out
+}
+fn sum_to(n: int) -> int {
+    let total = 0
+    let i = 1
+    while i <= n {
+        total = total + i
+        i = i + 1
+    }
+    return total
+}
+fn nothing() { return }
+fn f1() -> float { return 3 }
+print(add(2, 3), add(add(1, 1), add(2, 2)))
+print(pick(true), pick(false))
+print(join3("a", "b", "c"), count_down(5))
+shout("hey")
+nothing()
+print(sum_to(100), sum_to(0))
+print(f1(), f1() + 1, f1() / 2)
