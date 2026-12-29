@@ -1,6 +1,6 @@
 use std::fmt;
 
-/// Static types in Mach v0.1.
+/// Static types in Mach v0.2.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
     Int,
@@ -8,6 +8,10 @@ pub enum Type {
     Bool,
     Str,
     List(Box<Type>),
+    /// Map with str keys and one value type: `{str: T}`.
+    Map(Box<Type>, Box<Type>),
+    /// A parsed json value: null, bool, number, string, array or object.
+    Json,
     Void,
     /// Used only inside the type checker while a list literal is being inferred.
     Unknown,
@@ -20,12 +24,32 @@ impl Type {
         Type::List(Box::new(t))
     }
 
+    /// A type that a json value can be converted to or from.
+    pub fn is_json_compatible(&self) -> bool {
+        match self {
+            Type::Int | Type::Float | Type::Bool | Type::Str | Type::Json => true,
+            Type::List(t) => t.is_json_compatible(),
+            Type::Map(k, v) => **k == Type::Str && v.is_json_compatible(),
+            _ => false,
+        }
+    }
+
     /// Can a value of type `self` be used where `to` is expected?
     pub fn assignable_to(&self, to: &Type) -> bool {
         if self == to {
             return true;
         }
-        matches!((self, to), (Type::Int, Type::Float))
+        if matches!((self, to), (Type::Int, Type::Float)) {
+            return true;
+        }
+        // json converts automatically to and from concrete JSON-compatible types.
+        if *self == Type::Json && to.is_json_compatible() {
+            return true;
+        }
+        if *to == Type::Json && self.is_json_compatible() {
+            return true;
+        }
+        false
     }
 
     /// The common numeric type of two numeric types.
@@ -47,6 +71,8 @@ impl fmt::Display for Type {
             Type::Bool => write!(f, "bool"),
             Type::Str => write!(f, "str"),
             Type::List(t) => write!(f, "[{}]", t),
+            Type::Map(k, v) => write!(f, "{{{}: {}}}", k, v),
+            Type::Json => write!(f, "json"),
             Type::Void => write!(f, "void"),
             Type::Unknown => write!(f, "?"),
             Type::Error => write!(f, "<error>"),
@@ -89,6 +115,12 @@ pub enum StmtKind {
         name: String,
         expr: Expr,
     },
+    /// `name[index] = value`, for lists, maps and json values.
+    AssignIndex {
+        name: String,
+        index: Expr,
+        value: Expr,
+    },
     If {
         cond: Expr,
         then: Block,
@@ -105,6 +137,8 @@ pub enum StmtKind {
         body: Block,
     },
     Return(Option<Expr>),
+    Break,
+    Continue,
     Expr(Expr),
 }
 
@@ -129,6 +163,7 @@ pub enum BinOp {
     Ge,
     And,
     Or,
+    In,
 }
 
 impl BinOp {
@@ -147,6 +182,7 @@ impl BinOp {
             BinOp::Ge => ">=",
             BinOp::And => "and",
             BinOp::Or => "or",
+            BinOp::In => "in",
         }
     }
 }
@@ -177,6 +213,7 @@ pub enum ExprKind {
     Str(String),
     Var(String),
     List(Vec<Expr>),
+    Map(Vec<(Expr, Expr)>),
     Unary {
         op: UnOp,
         expr: Box<Expr>,

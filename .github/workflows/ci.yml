@@ -4,15 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
+  # Ubuntu is the gate: every pull request must pass this job.
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    name: Test (ubuntu-latest)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -28,6 +26,29 @@ jobs:
       - name: Run an example
         run: ./target/release/mach run examples/word_count.mach examples/data/words.txt
 
-      - name: Benchmark smoke test (Linux)
-        if: matrix.os == 'ubuntu-latest'
+      - name: Benchmark smoke test
         run: python3 bench/bench.py --runs 1
+
+  # macOS is not part of the gate. The macOS job on the v0.1 branch
+  # (run 52221458407) was cancelled after 15 minutes in the queue without
+  # ever getting a runner, which failed the whole run even though the Ubuntu
+  # job passed. This job runs only when started by hand
+  # (Actions -> CI -> Run workflow), so it cannot hold up a pull request.
+  macos:
+    name: Test (macos-latest, manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Run an example
+        run: ./target/release/mach run examples/word_count.mach examples/data/words.txt

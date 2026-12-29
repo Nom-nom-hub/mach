@@ -1,0 +1,32 @@
+# Agent tool benchmark: read a JSON job file, run the shell command it holds,
+# change the fields (attempts, status, last_exit, last_output) and write the
+# JSON file back. Same work as agent_tool.py.
+#
+#   agent_tool <job.json>
+let a = args()
+if len(a) == 0 {
+    print("usage: agent_tool <job.json>")
+} else {
+    let path = a[0]
+    let job = json_parse(read_file(path))
+    let command: str = job["command"]
+    let previous: int = job["attempts"]
+    let attempts: int = previous + 1
+
+    let result = run_cmd(command)
+    let code: int = result["code"]
+    let output: str = result["out"]
+
+    let status = "ok"
+    if code != 0 {
+        status = "failed"
+    }
+
+    job["attempts"] = attempts
+    job["status"] = status
+    job["last_exit"] = code
+    job["last_output"] = output
+    write_file(path, json_write(job) + "\n")
+
+    print(attempts, status, code, len(output))
+}

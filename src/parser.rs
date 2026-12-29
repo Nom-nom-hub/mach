@@ -150,6 +150,10 @@ impl Parser {
                 self.advance();
                 Ok(Type::Str)
             }
+            Tok::Kw(Kw::TyJson) => {
+                self.advance();
+                Ok(Type::Json)
+            }
             Tok::Kw(Kw::TyVoid) => {
                 self.advance();
                 Ok(Type::Void)
@@ -163,8 +167,22 @@ impl Parser {
                 self.expect(&Tok::RBracket, "to close list type")?;
                 Ok(Type::list_of(inner))
             }
+            Tok::LBrace => {
+                self.advance();
+                let key = self.type_()?;
+                if key != Type::Str {
+                    return self.err("map keys must be str");
+                }
+                self.expect(&Tok::Colon, "between map key and value types")?;
+                let val = self.type_()?;
+                if val == Type::Void {
+                    return self.err("map value type cannot be void");
+                }
+                self.expect(&Tok::RBrace, "to close map type")?;
+                Ok(Type::Map(Box::new(key), Box::new(val)))
+            }
             other => self.err(format!(
-                "expected a type (int, float, bool, str, [T]), found {}",
+                "expected a type (int, float, bool, str, json, [T], {{str: T}}), found {}",
                 other.describe()
             )),
         }
@@ -257,6 +275,20 @@ impl Parser {
                     line,
                 })
             }
+            Tok::Kw(Kw::Break) => {
+                self.advance();
+                Ok(Stmt {
+                    kind: StmtKind::Break,
+                    line,
+                })
+            }
+            Tok::Kw(Kw::Continue) => {
+                self.advance();
+                Ok(Stmt {
+                    kind: StmtKind::Continue,
+                    line,
+                })
+            }
             Tok::Kw(Kw::Return) => {
                 self.advance();
                 if self.can_start_expr() {
@@ -283,10 +315,38 @@ impl Parser {
             }
             _ => {
                 let e = self.expr()?;
-                Ok(Stmt {
-                    kind: StmtKind::Expr(e),
-                    line,
-                })
+                if self.peek() == &Tok::Assign {
+                    let eq_line = self.line();
+                    self.advance();
+                    match e.kind {
+                        ExprKind::Index { target, index } => match target.kind {
+                            ExprKind::Var(name) => {
+                                let value = self.expr()?;
+                                Ok(Stmt {
+                                    kind: StmtKind::AssignIndex {
+                                        name,
+                                        index: *index,
+                                        value,
+                                    },
+                                    line,
+                                })
+                            }
+                            _ => Err(Error::new(
+                                eq_line,
+                                "nested index assignment is not supported; assign the inner value to a variable first",
+                            )),
+                        },
+                        _ => Err(Error::new(
+                            eq_line,
+                            "can only assign to a variable or one index, like `xs[i] = v`",
+                        )),
+                    }
+                } else {
+                    Ok(Stmt {
+                        kind: StmtKind::Expr(e),
+                        line,
+                    })
+                }
             }
         }
     }
@@ -303,6 +363,7 @@ impl Parser {
                 | Tok::Kw(Kw::Not)
                 | Tok::LParen
                 | Tok::LBracket
+                | Tok::LBrace
                 | Tok::Minus
         )
     }
@@ -373,6 +434,7 @@ impl Parser {
                 Tok::Le => BinOp::Le,
                 Tok::Gt => BinOp::Gt,
                 Tok::Ge => BinOp::Ge,
+                Tok::Kw(Kw::In) => BinOp::In,
                 _ => break,
             };
             let line = self.line();
@@ -557,6 +619,28 @@ impl Parser {
                 }
                 self.expect(&Tok::RBracket, "to close list literal")?;
                 Ok(Expr::new(ExprKind::List(items), line))
+            }
+            Tok::LBrace => {
+                self.advance();
+                let mut pairs = Vec::new();
+                if self.peek() != &Tok::RBrace {
+                    loop {
+                        let key = self.expr()?;
+                        self.expect(&Tok::Colon, "after map key")?;
+                        let value = self.expr()?;
+                        pairs.push((key, value));
+                        if self.peek() == &Tok::Comma {
+                            self.advance();
+                            if self.peek() == &Tok::RBrace {
+                                break;
+                            }
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                self.expect(&Tok::RBrace, "to close map literal")?;
+                Ok(Expr::new(ExprKind::Map(pairs), line))
             }
             other => Err(Error::new(
                 line,
